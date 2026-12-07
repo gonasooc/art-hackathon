@@ -62,10 +62,13 @@ function shotFrom(name, saved, given = {}) {
   const tone = pick('tone');
   if (tone && !toneNames[tone]) throw new Error(`알 수 없는 tone: ${tone}`);
   const fov = pick('fov'), exposure = pick('exposure');
+  const ref = resolveLocal(pick('ref'));
+  // Only a saved frame under .cache is an extraction destination. Posters and explicit --ref inputs are read-only.
+  const source = !given.ref && ref?.startsWith(path.join(metaverse, '.cache') + path.sep) ? saved.source : undefined;
   return {
     name: name ?? `${car}-${pose ? 'pose' : preset}`, car, pose, preset, tone,
     fov: fov === undefined ? undefined : Number(fov), exposure: exposure === undefined ? undefined : Number(exposure),
-    ref: resolveLocal(pick('ref')), source: saved.source, figma: saved.figma, note: saved.note,
+    ref, source, figma: saved.figma, note: saved.note,
     ignoreBottom: Number(given['ignore-bottom'] ?? saved.ignoreBottom ?? 0),
   };
 }

@@ -24,12 +24,12 @@
 
 ## 객차 작업
 
-- 모듈: `src/carriages/<이름>.js`의 `build…Carriage()`가 `{group, targets, lighting, update(dt, reducedMotion)}`를 반환한다. `group`·`targets`가 기본이며 나머지는 칸에 따라 선택적으로 반환한다. 숲은 `forest-gltf.js`가 지연 `load()`를 제공하며 `world.ensureCar('05')` 완료 뒤 실제 메시를 등록한다. 05 선택·전환은 준비 완료를 기다리고 초기 world.ready에 숲 다운로드를 포함하지 않는다.
-- 등록 지점: `src/config.js`의 `CARRIAGES` 구현 목록과 `JOURNEY_ORDER`, `src/train-world.js`의 빌더 목록, `src/visual-inspector.js`의 `names`, `tests/browser/objects.spec.mjs`의 `rooms`(응시점), `docs/<이름>-reference.md`
+- 모듈: `src/carriages/<이름>.js`의 `build…Carriage()`가 `group`과 `targets`를 반환한다. 칸에 따라 `update(dt, reducedMotion)`를 제공한다. 공통 조명과 배경색은 `TrainWorld.setCar()`의 팔레트에서 읽는다. target은 `{id, group, position, aim}`이고, 선택적으로 `followers`(함께 사라지고 돌아오는 그룹 목록)를 가진다. followers는 lead의 소멸을 따르지만 pick·윤곽빛·프레이밍 경계에서는 빠진다. 숲은 `forest-gltf.js`가 지연 `load()`를 제공한다. `world.ensureCar('05')`는 GLB 로드와 대상 등록이 끝나면 `registered`를 설정한다. 04의 미리 받기(`{prefetch: true}`)는 여기서 멈춘다. 05를 기다리는 호출(로딩 화면, 수동 점검 선택)은 다음 프레임을 그릴 기회를 준 뒤 가림·응시 색인도 만든다. 그 사이 다른 칸으로 바뀌었거나(`setCar`) 앱이 대기를 버렸으면(`release()`→`cancelCarWait()`) 만들지 않는다. 이미 등록돼 있었거나 대기가 취소됐다면 `setCar('05')`가 진입할 때 만든다. 가림 준비 실패는 `ensureCar`를 거부하지 않는다. 05 선택·전환은 준비 완료를 기다리고 초기 world.ready에 숲 다운로드를 포함하지 않는다.
+- 등록 지점: `src/config.js`의 `CARRIAGES` 구현 목록과 `JOURNEY_ORDER`, `src/train-world.js`의 빌더 목록과 `setCar()`의 `palettes`(칸 ID가 없으면 진입 시 예외), `src/visual-inspector.js`의 `names`, `tests/browser/objects.spec.mjs`의 `rooms`(응시점), `docs/<이름>-reference.md`
 - 제약:
   - 소멸 대상 메시는 `MeshStandardMaterial`(소멸 셰이더 호환)
   - 중앙 통로 `z = TRAIN.centerZ ± .78`은 비운다.
-  - 응시점은 6m 이내이고, 관찰 카메라에서 raycast했을 때 첫 충돌이어야 한다.
+  - 관찰 카메라에서 응시점으로 쏜 광선은 6m 미만에서 해당 대상의 보이는 불투명 면에 먼저 닿아야 한다. 세로 관찰 구도의 03 그네 응시점에서는 미끄럼틀에 먼저 닿는다.
   - 칸에 자체 외피가 있으면 기차 외장과 자궁 배경을 숨긴다.
   - 외부 다운로드 없이, 절차적 텍스처나 build 목록의 정적 자산만 쓴다.
 - 레퍼런스 재현을 확인하거나 외형을 바꿨으면 `/look-compare`로 같은 구도에서 나란히 비교한다. 전체 칸 점검은 `/look-compare 전체`. 문서의 "렌더 확인"만으로 재현됐다고 쓰지 않는다.
@@ -44,7 +44,7 @@
 - Figma 보드(AKL Team 1, `FszUcDRVifUMnx9x15K1Z6`)는 읽기만 한다. Figma MCP는 호출 제한이 있으니 이미지는 한 번 받아 `.cache/<이름>-references/`에 둔다.
 - `.cache/`(레퍼런스 프레임, 검증 렌더)는 커밋하지 않는다. 외부 CDN이나 런타임 다운로드는 없다.
 - 객차 레퍼런스 영상은 시각 참고용이며 페이지에서 재생하거나 배포하지 않는다. 사용자가 재생을 요청한 행성 도입 `assets/films/planet-womb.mp4`와 향 피날레 `assets/films/incense-ending.mp4`는 예외이며 정지 프레임과 함께 배포한다. 향 영상은 항상 음소거하고 기존 향 음원 `incense.wav`를 별도로 유지한다.
-- `assets/audio/`는 런타임에서 사용하지만 현재 `scripts/build.mjs`의 해시 매니페스트 대상에는 포함되지 않는다. 소리 자산 배포 여부는 별도로 확인한다.
+- `assets/audio/`의 현재 사용 음원 12개(`src/journey-audio.js`의 `AUDIO_FILES`)는 `scripts/build.mjs`의 해시 매니페스트 대상이다. 교체 전 보존 음원(`hospital.wav`, `ash.wav`)은 넣지 않는다. 음원을 추가·교체하면 두 목록을 함께 고치고 `npm run build`를 실행한다.
 
 ## 문서
 

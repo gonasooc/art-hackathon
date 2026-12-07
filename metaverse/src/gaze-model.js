@@ -109,7 +109,7 @@ export function validateGaze(groups) {
   const points=groups.map((group,index)=>{
     const x=median(group.predictions.map(p=>p.x)),y=median(group.predictions.map(p=>p.y));
     return {
-      index,
+      index,y,
       error:Math.hypot(x-group.target[0],y-group.target[1]),
       directionMatches:region(x)===region(group.target[0]),
       jitter:median(group.predictions.map(p=>Math.hypot(p.x-x,p.y-y))),
@@ -119,6 +119,11 @@ export function validateGaze(groups) {
   const accuracy=points.filter(p=>p.directionMatches).length/points.length;
   const jitter=median(points.map(p=>p.jitter));
   const finite=points.every(p=>Number.isFinite(p.error)&&Number.isFinite(p.jitter));
+  // Diagnostic only (not part of passed): how far apart the predicted y of the lower and upper validation points
+  // are, as the median of each row. Accurate predictions give the target spacing (.32); a weak vertical response
+  // shrinks it toward 0 even when every point still passes the error limits.
+  const row=lower=>median(points.filter(p=>groups[p.index].target[1]>.5===lower).map(p=>p.y));
+  const verticalSpan=row(true)-row(false);
   const passed=finite && medianError<=CALIBRATION.maxMedianError && maxPointError<=CALIBRATION.maxPointError
     && accuracy>=CALIBRATION.minRegionAccuracy && jitter<CALIBRATION.maxJitter;
   // Preserve the same error/jitter limits. Re-measure isolated bad points once instead
@@ -136,5 +141,5 @@ export function validateGaze(groups) {
     unstable:'같은 점을 바라볼 때 시선 값이 많이 흔들렸어요. 얼굴을 밝게 비추고 다시 맞춰 주세요.',
     position:'추정한 시선 위치가 표시된 점과 많이 달랐어요. 화면과 자세를 고정한 뒤 다시 맞춰 주세요.',
   };
-  return { passed, code, medianError, maxPointError, regionAccuracy:accuracy, jitter, retryIndices, reason:passed?'':reasons[code] };
+  return { passed, code, medianError, maxPointError, regionAccuracy:accuracy, jitter, verticalSpan, retryIndices, reason:passed?'':reasons[code] };
 }

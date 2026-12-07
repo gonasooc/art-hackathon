@@ -98,6 +98,12 @@ class SmokeFinale {
   });this.reset();
  }
  reset(){this.active=false;this.complete=false;this.elapsed=0;this.group.visible=false;}
+ // World bounds of the completed lettering (where every point settles), for the camera that frames it.
+ bounds(){
+  const box=new THREE.Box3(),point=new THREE.Vector3();this.group.updateWorldMatrix(true,false);
+  for(const [x,y,z] of this.destinations)box.expandByPoint(point.set(x,y,z).applyMatrix4(this.group.matrixWorld));
+  return box;
+ }
  start(){if(this.active)return;this.active=true;this.group.visible=true;this.elapsed=0;this.complete=false;this.update(0,false);}
  update(dt,reduced){
   if(!this.active)return;
@@ -135,6 +141,7 @@ class SmokeFinale {
 
 
 const filmBlendSeconds=2.2;
+const filmFile=file=>new URL(`../../assets/films/${file}`,import.meta.url).href;
 const smootherstep=p=>p*p*p*(p*(p*6-15)+10);
 
 // Keep the procedural scene as an offline fallback if the ending film cannot play.
@@ -144,6 +151,8 @@ export class IncenseFinale {
   this.layer=document.getElementById('incense-film-layer');this.video=document.getElementById('incense-film');this.still=document.getElementById('incense-film-still');
   this.token=0;this.reset();
   this.video.addEventListener('error',()=>{if(this.active&&!this.reduced)this.fail();});
+  // A held frame that cannot load falls back to the smoke lettering instead of an empty layer.
+  this.still.addEventListener('error',()=>{this.stillFailed=true;if(this.active&&this.reduced&&!this.complete)this.fail();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)this.pause();});
  }
  reset(){
@@ -151,7 +160,15 @@ export class IncenseFinale {
   this.fallback.reset();this.layer.hidden=true;this.layer.style.opacity='0';this.layer.dataset.stage='idle';
   if(this.video.readyState)this.video.currentTime=0;
  }
+ // The first and last frames are not part of the first page: TrainWorld asks for them from 06 (the carriage
+ // before) and on entering 07 directly. A still that failed to load is requested again.
+ prepareStills(){
+  if(!this.video.getAttribute('poster'))this.video.poster=filmFile('incense-ending-first.png');
+  if(!this.still.getAttribute('src')||this.stillFailed){this.stillFailed=false;this.still.src=filmFile('incense-ending-last.png');}
+ }
+ stillReady(){return this.still.complete&&this.still.naturalWidth>0;}
  prepare(reduced=false){
+  this.prepareStills();
   if(reduced)return;
   this.video.preload='auto';
   if(!this.video.getAttribute('src'))this.video.src=new URL('../../assets/films/incense-ending.mp4',import.meta.url).href;
@@ -159,7 +176,7 @@ export class IncenseFinale {
  }
  start(reduced=false){
   if(this.active)return;this.reset();this.active=true;this.reduced=reduced;
-  this.video.hidden=reduced;this.video.muted=true;this.still.hidden=!reduced;this.layer.hidden=false;this.layer.dataset.stage='loading';
+  this.video.hidden=reduced;this.video.muted=true;this.still.hidden=true;this.layer.hidden=false;this.layer.dataset.stage='loading';
   this.prepare(reduced);
  }
  pause(){
@@ -182,7 +199,20 @@ export class IncenseFinale {
   if(document.hidden||dt<=0){this.pause();return;}
   if(this.complete)return;
   this.paused=false;
-  if(reduced&&!this.reduced){this.reduced=true;this.video.pause();this.video.hidden=true;this.still.hidden=false;}
+  if(reduced&&!this.reduced){this.reduced=true;this.video.pause();this.loadingTime=0;}
+  let awaitingStill=false;
+  if(this.reduced){
+   // Show the held frame only once it has decoded. Until then a reduced start waits like a loading film (the
+   // layer stays transparent), and a film switched to reduced motion keeps its paused frame on screen without
+   // settling. A still that failed, or 10s without it, falls back to the smoke lettering.
+   if(this.stillReady()){this.video.hidden=true;this.still.hidden=false;}
+   else if(!this.failed){
+    if(this.stillFailed){this.fail();return;}
+    this.loadingTime+=dt;if(this.loadingTime>10){this.fail();return;}
+    if(this.video.hidden||this.video.readyState<2)return;
+    awaitingStill=true;
+   }
+  }
   if(this.failed){this.fallback.update(dt,reduced);this.elapsed+=dt;this.mix=smootherstep(clamp(this.elapsed/filmBlendSeconds,0,1));this.complete=this.fallback.complete;return;}
   if(!this.reduced&&(this.video.readyState<2||this.video.seeking)){
    this.loadingTime+=dt;if(this.loadingTime>10)this.fail();return;
@@ -198,7 +228,8 @@ export class IncenseFinale {
    if(this.stalled>10){this.fail();return;}
   }
 
-  if(p>=1&&(this.reduced||this.video.ended)){
+  if(awaitingStill&&p>=1)this.layer.dataset.stage='loading';
+  if(p>=1&&(this.reduced||this.video.ended)&&!awaitingStill){
    this.complete=true;this.video.pause();this.layer.dataset.stage='held';
   }
  }

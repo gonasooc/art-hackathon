@@ -78,3 +78,11 @@ test('face extraction uses iris position within eyes and rejects closed eyes or 
   result.faceBlendshapes[0].categories=[{categoryName:'eyeBlinkLeft',score:.8}];assert.equal(extractEyeFeatures(result).reason,'blink');
   assert.equal(extractEyeFeatures({faceLandmarks:[]}).valid,false);
 });
+test('validation reports the vertical span of its predictions without changing the pass criteria',()=>{
+  const make=gain=>CALIBRATION.validation.map(target=>({target,predictions:Array.from({length:24},()=>({x:target[0],y:.5+gain*(target[1]-.5)}))}));
+  const exact=validateGaze(make(1));
+  assert.equal(exact.passed,true);assert.ok(Math.abs(exact.verticalSpan-.32)<1e-9);
+  // y squeezed to 25% around the center: the span drops to about .08, and validation still passes as before.
+  const squeezed=validateGaze(make(.25));
+  assert.ok(Math.abs(squeezed.verticalSpan-.08)<1e-9);assert.equal(squeezed.passed,true);assert.equal(squeezed.code,'passed');
+});

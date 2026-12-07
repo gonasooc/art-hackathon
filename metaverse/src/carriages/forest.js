@@ -262,3 +262,16 @@ export function buildForestSnow(){
  rock(base,[-8.7,F+.24,Z-1.36],[.87,.42,.49],mat(0x8d9892),72);
  return {base,target:{id:'05-snow',group:snowObject(),position,aim:[-8.7,F+.57,Z-1.36]}};
 }
+
+// The Blender moss is 1,636 thin crack fragments (about 1×6px each from the observation point),
+// too narrow to hold a gaze. Restore the earlier moss mound on its rock as the gaze target. It sits in the
+// lowest niche of the granite island beside the stream, clear of the aisle (centerZ ± .78).
+export function buildForestMoss(){
+ const base=new THREE.Group(),position=[-7.9,F,Z+1.36];
+ rock(base,[-7.9,F+.38,Z+1.36],[.84,.46,.49],mat(0x646e68),27);
+ // A fixed point on the mound's front face toward the aisle. The whole scene's first opaque hit there is the
+ // mound from the landscape observation camera (also 20px around it: the gaze experience is landscape only)
+ // and from the portrait framings at 390x844 and 320x844 (the aim itself, which the automatic demo gazes at;
+ // at 390 also 8px around it). The upper surface is hidden behind the granite island.
+ return {base,target:{id:'05-moss',group:mossObject(),position,aim:[-7.491,F+.723,Z+1.032]}};
+}

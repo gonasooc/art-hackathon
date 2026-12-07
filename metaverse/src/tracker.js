@@ -6,6 +6,14 @@ export class EyeTracker {
     const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:30,max:30}}});
     if (generation!==this.generation) { stream.getTracks().forEach(t=>t.stop()); throw new DOMException('Canceled','AbortError'); }
     this.stream=stream;
+    // Attached as soon as the stream exists, so a camera lost while the model is still loading is reported too.
+    // track.stop() does not fire `ended`; the generation check also ignores a stream this tracker already stopped.
+    const track=stream.getVideoTracks()[0];
+    const ended=()=>{if(generation===this.generation)this.onSample({valid:false,reason:'camera-ended',time:performance.now()});};
+    track.onended=ended;
+    // A track that ended before it was handed over fires no `ended`: report it once now, and go no further
+    // (no preview playback, no worker). The app's camera-ended handling stops this tracker.
+    if (track.readyState==='ended') {ended();if (generation===this.generation) this.stop();throw new DOMException('Canceled','AbortError');}
     this.video=document.createElement('video');
     this.video.muted=true; this.video.playsInline=true; this.video.srcObject=stream;
     await this.video.play();
@@ -28,7 +36,6 @@ export class EyeTracker {
       worker.postMessage({type:'init'});
     });
     if (generation!==this.generation) throw new DOMException('Canceled','AbortError');
-    stream.getVideoTracks()[0].onended=()=>this.onSample({valid:false,reason:'camera-ended',time:performance.now()});
     let lastCapture=-Infinity,lastVideoTime=-1;
     const tick=async now=>{
       if (generation!==this.generation) return;
@@ -39,9 +46,14 @@ export class EyeTracker {
       this.busy=true; lastCapture=now; lastVideoTime=this.video.currentTime;
       try {
         const bitmap=await createImageBitmap(this.video);
-        if (generation!==this.generation || this.paused) {bitmap.close();this.busy=false;return;}
+        // A capture from before a restart: the busy flag and samples now belong to the new generation.
+        if (generation!==this.generation) {bitmap.close();return;}
+        if (this.paused) {bitmap.close();this.busy=false;return;}
         worker.postMessage({type:'frame',bitmap,time:now},[bitmap]);
-      } catch {this.busy=false;this.onSample({valid:false,reason:'camera',time:now});}
+      } catch {
+        if (generation!==this.generation) return;
+        this.busy=false;this.onSample({valid:false,reason:'camera',time:now});
+      }
     };
     this.raf=requestAnimationFrame(tick);
   }

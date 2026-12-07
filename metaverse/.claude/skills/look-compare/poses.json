@@ -126,10 +126,6 @@
   "07-film-opening": {
     "car": "07",
     "ref": "assets/films/incense-ending-first.png",
-    "source": {
-      "video": "assets/films/incense-ending.mp4",
-      "t": 0
-    },
     "pose": [
       -6.08,
       2.19,

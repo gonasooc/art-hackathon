@@ -1,6 +1,15 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { TRAIN, WORLD, clamp } from './config.js';
 import { MemoryObjects, buildHospital } from './memory-objects.js';
+import { collectOccluders, buildOccluders, directOccluders } from './occlusion.js';
+
+// Resolves once the next frame has been painted (a timer after requestAnimationFrame), or after 1s when frames
+// do not run (a hidden tab), so synchronous work started then does not hold back a screen that was just shown.
+const afterPaint=()=>new Promise(resolve=>{
+  let done=false;const go=()=>{if(!done){done=true;resolve();}};
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>setTimeout(go,0));
+  setTimeout(go,1000);
+});
 import { buildChildhoodHomeCarriage } from './carriages/childhood-home.js';
 import { buildPlaygroundCarriage } from './carriages/playground.js';
 import { buildCafeCarriage } from './carriages/cafe.js';
@@ -42,10 +51,12 @@ export class TrainWorld {
       glass:new THREE.MeshStandardMaterial({color:0xf0bf90,roughness:.18,metalness:.1,transparent:true,opacity:.28,side:THREE.DoubleSide,depthWrite:false,forceSinglePass:true}),
       lamp:new THREE.MeshBasicMaterial({color:0xffdda3,toneMapped:false}),
     };
-    const loader=new THREE.TextureLoader(),loads=[];
+    // Textures exist from the start and get their image when it arrives (as TextureLoader does), so a failed
+    // download can be requested again by prepare() without rebuilding the materials that use them.
+    const imageLoader=new THREE.ImageLoader(),textureFiles=[];
     const loadTexture=(file,repeat)=>{
-      let resolve,reject;loads.push(new Promise((yes,no)=>{resolve=yes;reject=no;}));
-      const texture=loader.load(new URL(`../assets/train/${file}`,import.meta.url).href,()=>resolve(),undefined,reject);
+      const texture=new THREE.Texture();
+      textureFiles.push({texture,url:new URL(`../assets/train/${file}`,import.meta.url).href,loaded:false});
       texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
       texture.repeat.set(...repeat);texture.anisotropy=Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
       return texture;
@@ -69,26 +80,42 @@ export class TrainWorld {
     }
 
     this.hospital=buildHospital();this.hospital.visible=false;this.scene.add(this.hospital);
+    this.occlusion=new Map();
     this.objects=new MemoryObjects(this.scene);
     this.extraCarriages=new Map();
     for(const [id,build] of [['02',buildChildhoodHomeCarriage],['03',buildPlaygroundCarriage],['04',buildCafeCarriage],['05',buildForestGLTFCarriage],['06',buildDeathHospitalCarriage],['07',buildIncenseCarriage]]){
       const spec=build();if(['02','03','04'].includes(id))spec.sunlight=sunlitRoom(spec.group,spec.targets,id==='04'?0xe9eff5:0xffe5be);spec.group.visible=false;this.scene.add(spec.group);this.extraCarriages.set(id,spec);
-      const register=()=>{for(const target of spec.targets)this.objects.add(target.id,id,target.group,target.position,target.aim);this.objects.setCar(this.activeCar||'00');};
+      // Idempotent per id (MemoryObjects.register): after a failure at any step, a retry leaves one record per id.
+      const register=()=>{this.objects.register(id,spec.targets,this.activeCar||'00');};
       if(spec.load){spec.register=register;}else register();
     }
     this.finale=this.extraCarriages.get('07').finale;
-    this.ready=Promise.all(loads).then(()=>{
-      this.interiorTexture.needsUpdate=true;
-      const environment=this.membraneTexture.clone();environment.repeat.set(1,1);
-      environment.mapping=THREE.EquirectangularReflectionMapping;environment.needsUpdate=true;
-      const generator=new THREE.PMREMGenerator(this.renderer);
-      this.environmentTarget=generator.fromEquirectangular(environment);
-      this.scene.environment=this.environmentTarget.texture;this.setCar(this.activeCar||'00');
-      generator.dispose();environment.dispose();
-      this.needsRender=true;
-      this.canvas.dataset.assets='ready';
-    });
-    this.ready.catch(()=>{this.canvas.dataset.assets='error';});
+    const loadAssets=()=>{
+      // A file still downloading from the failed attempt is awaited, not requested again; only its own
+      // failure forgets it.
+      const pending=textureFiles.filter(file=>!file.loaded).map(file=>file.loading||=imageLoader.loadAsync(file.url).then(image=>{
+        file.texture.image=image;file.texture.needsUpdate=true;file.loaded=true;
+      },error=>{file.loading=null;throw error;}));
+      const ready=Promise.all(pending).then(()=>{
+        this.interiorTexture.needsUpdate=true;
+        const environment=this.membraneTexture.clone();environment.repeat.set(1,1);
+        environment.mapping=THREE.EquirectangularReflectionMapping;environment.needsUpdate=true;
+        const generator=new THREE.PMREMGenerator(this.renderer);
+        this.environmentTarget=generator.fromEquirectangular(environment);
+        this.scene.environment=this.environmentTarget.texture;this.setCar(this.activeCar||'00');
+        generator.dispose();environment.dispose();
+        this.needsRender=true;
+        this.canvas.dataset.assets='ready';
+      });
+      ready.catch(()=>{this.assetsFailed=true;this.canvas.dataset.assets='error';});
+      return ready;
+    };
+    this.ready=loadAssets();
+    // Entry points await prepare(): after a failure it requests only the files that did not arrive.
+    this.prepare=()=>{
+      if(this.assetsFailed){this.assetsFailed=false;this.canvas.dataset.assets='loading';this.ready=loadAssets();}
+      return this.ready;
+    };
     this.reset();this.resize();
   }
 
@@ -156,14 +183,71 @@ export class TrainWorld {
     this.dust=new THREE.Points(particleGeometry,new THREE.PointsMaterial({color:0xffe4c0,size:.045,transparent:true,opacity:.45,depthWrite:false}));this.scene.add(this.dust);
   }
 
-  ensureCar(id){
+  // Loads and registers a lazy carriage (05). prefetch (the background download started in 04) stops there: the
+  // gaze occlusion of 05 (about 100ms of main-thread work) is not built while 04 is being viewed. A caller that
+  // waits for the carriage (the carriage-loading screen, an inspector selection) also gets the occlusion, built
+  // after that screen has painted; if the carriage was already registered, setCar() builds it on entry instead.
+  // Occlusion never rejects this promise (prepareOcclusion() does not throw): only loading and registering do.
+  ensureCar(id,{prefetch=false}={}){
     const spec=this.extraCarriages.get(id);
     if(!spec?.load||spec.registered)return Promise.resolve();
-    if(!spec.preparing)spec.preparing=spec.load().then(()=>{spec.register();spec.registered=true;this.needsRender=true;});
-    return spec.preparing;
+    if(!spec.preparing){
+      const preparing=spec.load().then(()=>{spec.register();spec.registered=true;this.needsRender=true;});
+      // Forget a failure (for example a background download started in 04) so the next request retries.
+      preparing.catch(()=>{if(spec.preparing===preparing)spec.preparing=null;});
+      spec.preparing=preparing;
+    }
+    if(prefetch)return spec.preparing;
+    // The occlusion is built for a wait that is still on: a car change since (setCar) or the app giving up
+    // (cancelCarWait) leaves it to the next real setCar(id), instead of building it on the carriage being viewed.
+    const wait=this.carWait={id};
+    return spec.preparing.then(afterPaint).then(()=>{if(this.carWait===wait)this.prepareOcclusion(id);});
+  }
+  // Gaze occlusion (occlusion.js): the carriage's opaque, visible meshes, never a target's parts (lead and
+  // followers of every carriage). Collected again on every carriage change; an unchanged list keeps the set
+  // built before. The roots count as shown at collection (a carriage group is still hidden while it loads); a
+  // query counts a mesh only while it is shown and still attached under a root.
+  // Never throws, so a carriage change is never left half applied: if building the index fails, the same meshes
+  // are raycast whole (slower, same answers); if collecting fails, the carriage is picked without occlusion and
+  // the next change into it tries again. Either is reported once per carriage with console.warn.
+  // Returns {occluders, meshes, ms (collect and build), pickMs (target index), totalMs (this call)}.
+  occlusionRoots(id){
+    if(id==='01')return [this.hospital,this.train,this.exteriorEnvironment];
+    const spec=this.extraCarriages?.get(id);return spec?[spec.group]:[];
+  }
+  prepareOcclusion(id){
+    const started=performance.now();let entry=this.occlusion.get(id),built=false;
+    try{
+      const roots=this.occlusionRoots(id),excludeMeshes=new Set(this.objects.targets.flatMap(t=>t.parts));
+      const meshes=collectOccluders(roots,{excludeMeshes,assumeVisible:new Set(roots)}),known=entry?.occluders;
+      if(!(known&&known.meshes.length===meshes.length&&meshes.every((m,i)=>m===known.meshes[i]))){
+        let occluders;
+        try{occluders=buildOccluders(meshes,{roots});}
+        catch(error){this.warnOcclusion(id,'index',error);occluders=directOccluders(meshes,{roots});}
+        entry={occluders,meshes:meshes.length,ms:performance.now()-started};built=true;
+      }
+    }catch(error){
+      this.warnOcclusion(id,'collect',error);
+      entry={occluders:null,meshes:0,ms:performance.now()-started,failed:true};built=true;
+    }
+    this.occlusion.set(id,entry);
+    const indexStarted=performance.now();
+    try{this.objects.pickIndex(id);}catch(error){this.warnOcclusion(id,'pick',error);}
+    if(this.activeCar===id)this.objects.setOccluders(id,entry.occluders);
+    const done=performance.now();
+    if(built){entry.pickMs=done-indexStarted;entry.totalMs=done-started;}
+    entry.lastMs=done-started;
+    return entry;
+  }
+  warnOcclusion(id,stage,error){
+    this.occlusionWarnings??=new Set();const key=`${id}:${stage}`;if(this.occlusionWarnings.has(key))return;
+    this.occlusionWarnings.add(key);
+    console.warn(`[occlusion] ${id}: ${stage==='collect'?'collecting occluders failed, gaze picks this carriage without occlusion':stage==='index'?'building the occlusion index failed, raycasting the meshes directly':'building the pick index failed'}`,error);
   }
   isCarReady(id){const spec=this.extraCarriages.get(id);return !spec?.load||Boolean(spec.registered);}
+  cancelCarWait(){this.carWait=null;}
   setCar(id) {
+    this.carWait=null;
     this.camera.fov=48;this.camera.updateProjectionMatrix();
     if(this.activeCar!==id)this.resetFinale();
     const palettes={
@@ -177,7 +261,7 @@ export class TrainWorld {
       '07':{background:0x000000,hemi:.09,sun:0,rim:0,env:.015,sky:0xbab4a9,ground:0x030303,near:12,far:30},
     };
     const p=palettes[id];if(!p)throw new Error(`Unknown carriage ${id}`);
-    if(id==='04')this.ensureCar('05').catch(()=>{});
+    if(id==='04')this.ensureCar('05',{prefetch:true}).catch(()=>{});
     this.activeCar=id;this.hemi.intensity=p.hemi;this.hemi.color.setHex(p.sky);this.hemi.groundColor.setHex(p.ground);
     this.sun.intensity=p.sun;this.rim.intensity=p.rim;this.scene.environmentIntensity=p.env;
     this.scene.background.setHex(p.background);this.scene.fog=new THREE.Fog(p.background,p.near,p.far);
@@ -185,10 +269,24 @@ export class TrainWorld {
     this.interior.visible=id==='00';this.hospital.visible=id==='01';
     this.train.visible=id==='00'||id==='01';this.exteriorEnvironment.visible=id==='00'||id==='01';
     for(const [key,spec] of this.extraCarriages)spec.group.visible=key===id;
-    this.objects?.setCar(id);this.needsRender=true;this.canvas.dataset.carriage=id;
+    this.objects?.setCar(id);if(this.objects)this.prepareOcclusion(id);this.needsRender=true;this.canvas.dataset.carriage=id;
+    // The 07 stills (reduced motion, held frame) are prepared one carriage ahead, or on a direct entry to 07.
+    if(id==='06'||id==='07')this.finale?.prepareStills();
     if(id==='07')this.finale?.prepare(this.motionPreference.matches);
   }
-  resize() {this.renderer.setSize(innerWidth,innerHeight,false);this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();this.needsRender=true;}
+  resize() {
+    this.renderer.setSize(innerWidth,innerHeight,false);this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();this.needsRender=true;
+    // The fallback framing depends on the aspect. While the fallback still holds the camera, the turn goes on from
+    // the pose last drawn to the new framing over the time that is left (a settled one moves to it). Once the
+    // inspector has taken the camera (finalCamera is null) only the aspect changes.
+    const c=this.finalCamera;
+    if(c?.fallback&&this.finale?.failed&&this.activeCar==='07'){
+      const target=this.fallbackView(),left=c.seconds-c.elapsed;
+      if(left>0&&!this.motionPreference.matches){this.fallbackTurn(c,left);c.to.copy(target.position);c.toRotation.copy(target.quaternion);}
+      else{c.from.copy(target.position);c.rotation.copy(target.quaternion);c.to.copy(target.position);c.toRotation.copy(target.quaternion);c.elapsed=c.seconds;
+        this.camera.position.copy(target.position);this.camera.quaternion.copy(target.quaternion);}
+    }
+  }
 
   reset() {
     this.resetFinale();
@@ -250,16 +348,46 @@ export class TrainWorld {
     if(this.camera.aspect>=1||id==='00'||id==='07')return;
     const targets=this.objects.targets.filter(t=>t.car===id);
     if(!targets.length)return;
-    const bounds=new THREE.Box3();
-    for(const target of targets){target.group.updateMatrixWorld(true);bounds.union(new THREE.Box3().setFromObject(target.group));}
+    const bounds=new THREE.Box3(),boxes=[];
+    for(const target of targets){target.group.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(target.group);boxes.push(box);bounds.union(box);}
     const center=bounds.getCenter(new THREE.Vector3());
-    this.camera.position.set(center.x+4.4,center.y+.55,center.z);
-    this.camera.lookAt(center);this.camera.updateMatrixWorld(true);
-    let tangent=0;
-    for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
-      const p=new THREE.Vector3(x,y,z).applyMatrix4(this.camera.matrixWorldInverse);
-      if(p.z<0)tangent=Math.max(tangent,Math.abs(p.y)/-p.z,Math.abs(p.x)/(-p.z*this.camera.aspect));
+    const corners=list=>list.flatMap(b=>[b.min.x,b.max.x].flatMap(x=>[b.min.y,b.max.y].flatMap(y=>[b.min.z,b.max.z].map(z=>new THREE.Vector3(x,y,z)))));
+    const union=corners([bounds]),own=corners(boxes),local=new THREE.Vector3();
+    // Half-field tangent that keeps the given corners on screen from an eye looking at the center.
+    // strict: a corner behind the eye makes the position unusable.
+    const fit=(eye,points,strict=false)=>{
+      this.camera.position.copy(eye);this.camera.lookAt(center);this.camera.updateMatrixWorld(true);
+      let tangent=0;
+      for(const point of points){
+        const p=local.copy(point).applyMatrix4(this.camera.matrixWorldInverse);
+        if(p.z<0)tangent=Math.max(tangent,Math.abs(p.y)/-p.z,Math.abs(p.x)/(-p.z*this.camera.aspect));else if(strict)return Infinity;
+      }
+      return tangent;
+    };
+    // Gaze reach: pick() accepts hits under 6m, so keep every aim at most 5.6m from the eye.
+    const reach=5.6,farthest=eye=>{let most=0;for(const t of targets)most=Math.max(most,t.aim.distanceTo(eye));return most;};
+    const widest=Math.tan(THREE.MathUtils.degToRad(60))/1.1;
+    // Back off 4.4m along the aisle. Only when an aim is then out of reach, search eyes that keep every aim
+    // in reach and each target's own bounds inside the 120° limit: nearest the aisle center line first
+    // (staying within it), then the lowest lift, then the farthest distance. When no eye leaves the preferred
+    // 10% margin (very narrow screens), use the reachable eye whose bounds fit best.
+    let best=new THREE.Vector3(center.x+4.4,center.y+.55,center.z);
+    if(farthest(best)>reach){
+      const fallback=best,candidate=new THREE.Vector3(),closest=new THREE.Vector3();let closestTangent=Infinity;best=null;
+      search:for(let i=0;i<=24;i++){
+        const z=TRAIN.centerZ+(i%2?1:-1)*Math.ceil(i/2)*.05;
+        for(const lift of [.55,.8,1.05,1.3])for(let distance=4.4;distance>=2;distance-=.05){
+          candidate.set(center.x+distance,center.y+lift,z);
+          if(farthest(candidate)>reach)continue;
+          const tangent=fit(candidate,own,true);
+          if(tangent<=widest){best=candidate;break search;}
+          if(tangent<closestTangent){closestTangent=tangent;closest.copy(candidate);}
+        }
+      }
+      if(!best&&closestTangent<Infinity)best=closest;
+      if(!best){best=fallback;while(best.x>center.x+1.5&&farthest(best)>reach)best.x-=.05;}
     }
+    const tangent=fit(best,union);
     this.camera.fov=Math.max(48,Math.min(120,THREE.MathUtils.radToDeg(2*Math.atan(tangent*1.15))));
     this.camera.updateProjectionMatrix();this.needsRender=true;
   }
@@ -281,7 +409,7 @@ export class TrainWorld {
     const a=this.alignment,s=smooth(t);this.camera.position.lerpVectors(a.fromPosition,a.position,s);this.camera.quaternion.slerpQuaternions(a.fromQuaternion,a.quaternion,s);
   }
   resetFinale(){
-    this.finale?.reset();this.finalCamera=null;this.canvas.dataset.finale='hidden';this.canvas.dataset.finaleTime='0';
+    this.finale?.reset();this.finalCamera=null;this.fallbackFramed=false;this.canvas.dataset.finale='hidden';this.canvas.dataset.finaleTime='0';
   }
   startFinale(){
     if(this.activeCar!=='07'||this.finale.active||!this.objects.targets.some(t=>t.car==='07'&&(t.progress!==null||t.gone)))return false;
@@ -290,18 +418,52 @@ export class TrainWorld {
     this.finalCamera={elapsed:0,from:this.camera.position.clone(),rotation:this.camera.quaternion.clone(),to:target.position.clone(),toRotation:target.quaternion.clone()};
     this.boarded=false;this.canvas.dataset.trainMoving='false';this.needsRender=true;return true;
   }
+  // The 3D fallback (film, last still or 10s failure) is written higher than the film's framing. Its camera looks
+  // straight at the completed two lines from far enough for the current aspect: the lines take at most 80% of
+  // the view either way. The film and last-still camera above is unchanged.
+  fallbackView(){
+    const box=this.finale.fallback.bounds(),center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());
+    const tanV=Math.tan(THREE.MathUtils.degToRad(this.camera.fov/2)),tanH=tanV*this.camera.aspect,margin=1.25;
+    const distance=Math.max(size.y/2*margin/tanV,size.z/2*margin/tanH)+size.x/2;
+    const target=this.camera.clone();target.position.set(center.x+distance,center.y,center.z);target.lookAt(center);
+    return target;
+  }
+  // The fallback turn starts from the pose last drawn, not from this.camera: while the viewer is still walking into
+  // 07, world.walk() rewrites the camera before every render and the finale turn overrides it in render(), so
+  // this.camera can hold a walking pose nobody saw. Reduced motion is read on every render (render()).
+  frameFallback(){
+    const target=this.fallbackView();
+    this.finalCamera={fallback:true,elapsed:0,seconds:2.2,from:new THREE.Vector3(),rotation:new THREE.Quaternion(),to:target.position.clone(),toRotation:target.quaternion.clone()};
+    this.fallbackTurn(this.finalCamera,2.2);
+    this.fallbackFramed=true;this.needsRender=true;
+  }
+  fallbackTurn(c,seconds){
+    c.from.copy(this.drawn?this.drawn.position:this.camera.position);c.rotation.copy(this.drawn?this.drawn.quaternion:this.camera.quaternion);
+    c.elapsed=0;c.seconds=seconds;
+  }
   render(dt=0) {
     this.objects?.update(dt,this.motionPreference.matches);
     if(this.activeCar==='07'){
       if(dt>0)this.startFinale();
       this.finale.update(dt,this.motionPreference.matches);
+      if(this.finale.active&&this.finale.failed&&!this.fallbackFramed)this.frameFallback();
       if(this.finale.active){
         this.canvas.dataset.finale=this.finale.complete?'held':'blooming';this.canvas.dataset.finaleTime=this.finale.elapsed.toFixed(3);
         if(dt>0)this.needsRender=true;
       }
-      if(this.finalCamera){
+      if(this.finalCamera?.fallback){
+        // The fallback turn has its own clock; reduced motion, read every render, ends it at once. Once settled it
+        // keeps the camera on the framing (walk() may still write it during the dissolve) until the inspector
+        // takes the camera (finalCamera=null) or the finale is reset.
         const c=this.finalCamera;
-        const p=this.motionPreference.matches?1:this.finale.mix;
+        c.elapsed=this.motionPreference.matches?c.seconds:Math.min(c.seconds,c.elapsed+Math.max(0,dt));
+        const p=smooth(c.elapsed/c.seconds);
+        if(p<1||!this.camera.position.equals(c.to)||!this.camera.quaternion.equals(c.toRotation))this.needsRender=true;
+        if(p<1){this.camera.position.lerpVectors(c.from,c.to,p);this.camera.quaternion.slerpQuaternions(c.rotation,c.toRotation,p);}
+        else{this.camera.position.copy(c.to);this.camera.quaternion.copy(c.toRotation);}
+      }else if(this.finalCamera){
+        // The film turn follows the film's own blend.
+        const c=this.finalCamera,p=this.motionPreference.matches?1:this.finale.mix;
         this.camera.position.lerpVectors(c.from,c.to,p);this.camera.quaternion.slerpQuaternions(c.rotation,c.toRotation,p);this.needsRender=true;
         if(p>=1)this.finalCamera=null;
       }
@@ -330,6 +492,9 @@ export class TrainWorld {
       if(key!==this.shadowState){extra.sunlight.shadow.needsUpdate=true;this.shadowState=key;}
     }else this.shadowState=null;
     this.renderer.render(this.scene,this.camera);
+    // The pose last drawn: where a fallback turn starts (frameFallback, resize).
+    this.drawn??={position:new THREE.Vector3(),quaternion:new THREE.Quaternion()};
+    this.drawn.position.copy(this.camera.position);this.drawn.quaternion.copy(this.camera.quaternion);
     this.needsRender=false;
   }
   dispose() {

@@ -23,6 +23,11 @@ for (const [source,destination] of copies) {
   }else await copyFile(path.join(root,source),path.join(root,destination));
 }
 const assets=['assets/models/forest.glb','assets/models/face_landmarker.task','assets/films/resonance.mp4','assets/films/afterimage.mp4','assets/films/ready.mp4','assets/films/planet-womb.mp4','assets/films/planet-womb.jpg','assets/films/incense-ending.mp4','assets/films/incense-ending-first.png','assets/films/incense-ending-last.png','assets/train/membrane.png','assets/train/ground.png'];
+const audioFiles = [
+  'prologue.mp3', 'train-horn.mp3', 'carriage-door.wav', 'hospital.mp3', 'death-hospital.mp3', 'home.wav',
+  'playground.wav', 'playground-second.mp3', 'cafe.wav', 'forest.wav', 'incense.wav', 'footsteps.wav',
+];
+assets.push(...audioFiles.map(name => `assets/audio/${name}`));
 const manifest={three:'0.187.0',mediapipe:'1.2.2',files:{}};
 for (const file of [...copies.map(c=>c[1]),...assets]) {
   await access(path.join(root,file));

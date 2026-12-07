@@ -22,6 +22,6 @@ test('cafe furniture remains reachable by gaze and dissolves in presentation ord
     expect(target.gaze.x).toBeGreaterThan(0);expect(target.gaze.x).toBeLessThan(1);expect(target.gaze.y).toBeGreaterThan(0);expect(target.gaze.y).toBeLessThan(1);
   }
   await page.locator('#visual-restore').click();
-  expect(await page.locator('#world').evaluate(c=>JSON.parse(c.dataset.objectState).filter(t=>t.id.startsWith('04-')).every(t=>!t.gone))).toBe(true);
+  await expect.poll(()=>page.locator('#world').evaluate(c=>JSON.parse(c.dataset.objectState).filter(t=>t.id.startsWith('04-')).every(t=>!t.gone))).toBe(true);
   expect(errors).toEqual([]);
 });

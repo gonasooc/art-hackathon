@@ -29,7 +29,9 @@ class Experience {
     }
     this.prologue=new PlanetPrologue({video:byId('prologue-video'),still:byId('prologue-still'),layer:byId('prologue-layer'),light:byId('prologue-light'),
       onProgress:(progress,reduced)=>this.world.prologueProgress(progress,reduced),onDone:()=>this.finishPrologue(),
-      onError:()=>this.showMessage('prologue-error','도입 영상을 불러오지 못했어요','기차 앞에서 체험을 계속할 수 있습니다.','기차 앞에서 계속',()=>this.prologue.finish())});
+      // Only while the prologue is on screen: release() pauses it but a media error has no token, so a late failure
+      // must not replace the camera-ended or recalibration screen that took its place.
+      onError:()=>{if(this.phase==='prologue')this.showMessage('prologue-error','도입 영상을 불러오지 못했어요','기차 앞에서 체험을 계속할 수 있습니다.','기차 앞에서 계속',()=>this.prologue.finish());}});
     this.audio=new JourneyAudio(byId('prologue-video'));
     this.visual=new VisualInspector(this.world);
     this.demo=new VisualDemo(this.world);
@@ -79,28 +81,34 @@ class Experience {
     document.addEventListener('visibilitychange',()=>this.visibilityChanged());
     window.addEventListener('resize',()=>this.resized());
     window.addEventListener('pagehide',()=>this.release());
+    // pagehide already released the camera and worker. A page restored from the back/forward cache would show
+    // a journey with nothing behind it, so open it fresh: the URL's mode (visual/inspect) applies again.
+    window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
     byId('world').addEventListener('webglcontextlost',event=>{event.preventDefault();this.release();this.showMessage('error','공간이 잠시 끊겼어요','다른 그래픽 앱을 닫고 새로고침해 주세요.','새로고침',()=>location.reload());});
     let previous=performance.now();
     const frame=()=>{
-      // RAF's timestamp can precede an input callback from the same frame.
-      // Compare freshness using the same live clock that timestamps camera samples.
-      const now=performance.now();
-      const dt=Math.min((now-previous)/1000,.08);previous=now;
-      if (!document.hidden) {
-        const frozen=this.mode==='demo'&&(this.demo.paused||this.demo.preparing);
-        if(!frozen)this.update(now,dt);
-        // The opaque eye-setup screen needs no 3D redraws; reserve GPU time for inference.
-        if(!['loading','calibrating','validating'].includes(this.phase))this.world.render(!frozen&&(this.phase==='visual'?!this.visual.paused:['walking','boarding','aligning','objects','car-transition','finale'].includes(this.phase))?dt:0);
-        this.gazeParticles.render(performance.now(),this.latest,{active:!frozen&&gazePhases.has(this.phase),reducedMotion:this.world.motionPreference.matches});
-      }
-      const footstepPaused=document.hidden||(this.mode==='demo'&&(this.demo.paused||this.demo.preparing))||!['walking','visual'].includes(this.phase);
-      this.audio.update({phase:this.phase,carId:this.navigation.carId,journeyStage:this.navigation.stage,travelDistance:this.navigation.walker.z,playgroundStartedCount:this.world.objects.targets.filter(t=>t.car==='03'&&(t.gone||t.progress!==null)).length,dt,moving:this.phase==='visual'?this.visual.moving:this.phase==='walking'&&this.navigation.walker.moving,footstepsPaused:footstepPaused,paused:document.hidden||(this.mode==='demo'&&(this.demo.paused||this.demo.preparing))||!['prologue','walking','boarding','aligning','objects','car-transition','finale'].includes(this.phase)});
-      this.raf=requestAnimationFrame(frame);
+      // A frame that throws must not end the loop (a dead loop freezes every phase): re-request it in finally.
+      try {
+        // RAF's timestamp can precede an input callback from the same frame.
+        // Compare freshness using the same live clock that timestamps camera samples.
+        const now=performance.now();
+        const dt=Math.min((now-previous)/1000,.08);previous=now;
+        if (!document.hidden) {
+          const frozen=this.mode==='demo'&&(this.demo.paused||this.demo.preparing);
+          if(!frozen)this.update(now,dt);
+          // The opaque eye-setup screen needs no 3D redraws; reserve GPU time for inference.
+          if(!['loading','calibrating','validating'].includes(this.phase))this.world.render(!frozen&&(this.phase==='visual'?!this.visual.paused:['walking','boarding','aligning','objects','car-transition','finale'].includes(this.phase))?dt:0);
+          this.gazeParticles.render(performance.now(),this.latest,{active:!frozen&&gazePhases.has(this.phase),reducedMotion:this.world.motionPreference.matches});
+        }
+        const footstepPaused=document.hidden||(this.mode==='demo'&&(this.demo.paused||this.demo.preparing))||!['walking','visual'].includes(this.phase);
+        this.audio.update({phase:this.phase,carId:this.navigation.carId,journeyStage:this.navigation.stage,travelDistance:this.navigation.walker.z,playgroundStartedCount:this.world.objects.targets.filter(t=>t.car==='03'&&(t.gone||t.progress!==null)).length,dt,moving:this.phase==='visual'?this.visual.moving:this.phase==='walking'&&this.navigation.walker.moving,footstepsPaused:footstepPaused,paused:document.hidden||(this.mode==='demo'&&(this.demo.paused||this.demo.preparing))||!['prologue','walking','boarding','aligning','objects','car-transition','finale'].includes(this.phase)});
+      } finally {this.raf=requestAnimationFrame(frame);}
     };
     this.raf=requestAnimationFrame(frame);
     const query=new URLSearchParams(location.search);
-    if(query.get('mode')==='visual')this.startVisual({restart:true});
-    if(query.get('mode')==='inspect')this.startInspector(query.get('car'));
+    // Opened without an input: the sounds are created now and unlocked at the next real input.
+    if(query.get('mode')==='visual')this.startVisual({restart:true,gesture:false});
+    if(query.get('mode')==='inspect')this.startInspector(query.get('car'),{gesture:false});
   }
   setPhase(phase) {
     this.phase=phase;document.body.dataset.phase=phase;document.body.dataset.mode=this.mode;
@@ -160,7 +168,7 @@ class Experience {
     this.visual?.stop();
     this.demo?.stop();byId('demo-blink').style.opacity=0;
     delete document.body.dataset.demoTarget;delete document.body.dataset.demoStage;delete document.body.dataset.demoPaused;
-    this.serial++;this.playAttempt++;this.tracker.stop();this.navigation.invalidate();this.latest=null;
+    this.serial++;this.playAttempt++;this.tracker.stop();this.world?.cancelCarWait();this.navigation.invalidate();this.latest=null;
     this.gazeParticles.clear();this.blink.reset();
     this.training=[];this.validation=[];this.currentPoint=null;this.anchor=null;
     this.validationOrder=[];this.validationAttempt=0;
@@ -173,22 +181,24 @@ class Experience {
     this.updateJourneyStatus(this.navigation.snapshot());
     delete document.body.dataset.destination;delete document.body.dataset.validation;delete document.body.dataset.validationAttempt;
   }
-  async startInspector(car='platform') {
-    this.release();const serial=this.serial;
+  // Entry points create the journey sounds (the first page requests none). Every call but the URL ones comes from a
+  // click, so the sounds are unlocked in that gesture before any await.
+  async startInspector(car='platform',{gesture=true}={}) {
+    this.release();const serial=this.serial;this.audio.prepare({gesture});
     this.prologue.reset();this.prologueSeen=false;
     this.mode='inspect';this.resumePhase=null;
     this.model.clear();this.navigation.reset();this.latest=null;
     delete document.body.dataset.validation;delete document.body.dataset.destination;
     this.setPhase('visual');this.visual.start();
-    try{await this.world.ready;if(serial===this.serial&&this.visual.active)await this.visual.selectRoom(CARRIAGES.some(item=>item.id===car&&item.implemented)?car:'platform');}
+    try{await this.world.prepare();if(serial===this.serial&&this.visual.active)await this.visual.selectRoom(CARRIAGES.some(item=>item.id===car&&item.implemented)?car:'platform');}
     catch{
       if(serial!==this.serial)return;
       this.release();this.showMessage('error','공간을 준비하지 못했어요','이미지 파일을 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.','다시 열기',()=>this.startInspector(car));
     }
   }
-  async startVisual({restart=false}={}) {
+  async startVisual({restart=false,gesture=true}={}) {
     const previous=gazePhases.has(this.phase)||this.phase==='prologue'?this.phase:this.resumePhase;
-    this.release();const serial=this.serial;this.mode='demo';this.model.clear();
+    this.release();const serial=this.serial;this.mode='demo';this.model.clear();this.audio.prepare({gesture});
     if(restart){this.navigation.reset();this.world.reset();this.exitOpen=false;this.resumePhase=null;this.prologue.reset();this.prologueSeen=false;}
     const fresh=restart||(!previous&&!this.prologueSeen&&this.navigation.stage==='platform'&&this.navigation.walker.z===0);
     const phase=fresh?'prologue':previous||'walking';
@@ -199,8 +209,10 @@ class Experience {
     if(phase==='walking'&&!previous)this.world.walk(this.navigation.snapshot());
     this.updateJourneyStatus(this.navigation.snapshot());
     try{
-      await this.world.ready;if(serial!==this.serial)return;
+      await this.world.prepare();if(serial!==this.serial)return;
       this.demo.preparing=false;byId('demo-label').textContent='자동 시연';byId('demo-pause').disabled=false;
+      // Observation (objects) sets no phase until its objects are gone; enable the car buttons now.
+      this.updateDemoNavigation();
       if(phase==='prologue'){
         if(this.prologue.failed)this.prologue.finish();
         else this.beginPrologue({resume:!fresh&&this.prologue.active});
@@ -216,7 +228,9 @@ class Experience {
     if(this.mode==='demo')this.demo.preparing=true;
     this.navigation.invalidate();this.latest=null;this.blink.reset();this.setPhase('car-loading');
     try{
-      await this.world.ensureCar(id);
+      // A failure is not cached, so a background download that failed while we waited gets one fresh retry.
+      try{await this.world.ensureCar(id);}
+      catch{if(serial!==this.serial)return false;await this.world.ensureCar(id);}
       if(serial!==this.serial)return false;
       if(this.mode==='demo')this.demo.preparing=false;
       this.setPhase(phase);return true;
@@ -286,14 +300,17 @@ class Experience {
     if (innerWidth<700 || innerHeight<480 || /Android|iPhone|iPad/i.test(navigator.userAgent)) {
       this.showMessage('error','노트북에서 만나 주세요','화면을 넓게 열어 주세요. 이 첫 전시는 웹캠이 있는 노트북의 Chrome에 맞춰져 있습니다.','다시 확인',()=>this.start());return;
     }
+    this.audio.prepare({gesture:true});
     this.setPhase('loading');byId('step-label').textContent='PREPARATION';byId('setup-title').textContent='공간과 눈을 연결하고 있어요';
     byId('setup-copy').textContent='카메라 사용을 허용하고, 편하게 정면을 바라봐 주세요.';byId('step-count').textContent='';byId('tracking-status').textContent='처음에는 눈 추적 모델을 준비하는 데 잠시 시간이 필요해요.';
     try {
-      await Promise.all([this.tracker.start(),this.world.ready]);
+      await Promise.all([this.tracker.start(),this.world.prepare()]);
       if(serial!==this.serial)return;
       this.training=[];this.validation=[];this.pointIndex=0;this.beginCalibrationPhase('calibrating');
     } catch(error) {
-      if(serial!==this.serial||error.name==='AbortError')return;
+      // Every cancellation by the app goes through release(), which bumps serial. An AbortError that gets here
+      // came from the browser (e.g. a camera that timed out starting): stop the stream and show the error.
+      if(serial!==this.serial)return;
       this.tracker.stop();
       const copy=error.name==='NotAllowedError'?'주소창의 카메라 권한을 허용한 뒤 다시 시작해 주세요.':error.name==='NotFoundError'?'연결된 카메라를 찾지 못했어요. 웹캠 연결을 확인해 주세요.':error.name==='NotReadableError'?'다른 앱이 카메라를 사용 중일 수 있어요. 해당 앱을 닫고 다시 시작해 주세요.':'모델 또는 카메라 준비가 끝나지 않았어요. 연결을 확인하고 다시 시도해 주세요.';
       this.showMessage('error','눈을 연결하지 못했어요',copy,'다시 시작',()=>this.start());
@@ -323,11 +340,11 @@ class Experience {
   }
   receive(sample) {
     if(this.mode!=='eye')return;
+    // Signals that end the tracker are one-off: handle them in every phase, hidden or not, before the gaze filter
+    // below drops samples. release() bumps serial, so a start() or waitForCar() still awaiting stays cancelled.
+    if(this.trackerEnded(sample.reason))return;
     const now=performance.now();
-    if ((!['calibrating','validating'].includes(this.phase)&&!gazePhases.has(this.phase)&&!(this.phase==='prologue'&&sample.reason==='camera-ended'))||document.hidden)return;
-    if (sample.reason==='camera-ended') {
-      this.release();this.showMessage('error','카메라 연결이 끊겼어요','다시 연결한 뒤 눈을 맞춰 주세요.','다시 시작',()=>this.start());return;
-    }
+    if ((!['calibrating','validating'].includes(this.phase)&&!gazePhases.has(this.phase))||document.hidden)return;
     let valid=sample.valid,reason=sample.reason;
     if(valid&&now-sample.time>WORLD.inputFreshMs){valid=false;reason='stale';}
     if(valid&&this.phase==='calibrating'&&this.anchor&&!poseMatches(sample.pose,this.anchor)){valid=false;reason='pose';}
@@ -349,10 +366,29 @@ class Experience {
     if(this.phase==='calibrating')this.currentPoint.samples.push({features:sample.features,pose:sample.pose});
     else this.currentPoint.predictions.push(prediction);
   }
+  trackerEnded(reason){
+    if(reason!=='camera-ended')return false;
+    this.release();this.showMessage('error','카메라 연결이 끊겼어요','다시 연결한 뒤 눈을 맞춰 주세요.','다시 시작',()=>this.start());
+    return true;
+  }
   interact(sample){
     const target=this.world.objects.pick(this.latest,this.world.camera);document.body.dataset.gazeTarget=target||'';
     const hit=this.blink.observe(sample,target);document.body.dataset.blinkArmed=this.blink.armed||'';
-    if(hit){document.body.dataset.blinkActivated=hit;this.world.objects.dissolve(hit);}
+    if(hit){document.body.dataset.blinkActivated=hit;this.world.objects.dissolve(hit);this.endTrackingAtFinale();}
+  }
+  endTrackingAtFinale(){
+    // The blink on the last 07 object starts the finale. Stop the camera now instead of after the dissolve:
+    // a tab hidden during the dissolve draws no frames, so the finale check in update() would wait until it returns.
+    // The model stays until update() enters the finale.
+    if(!this.finaleDissolveStarted())return;
+    // Stop where the blink was accepted: without invalidate() the walk would go on for the last sample's grace.
+    this.tracker.stop();this.navigation.invalidate();this.latest=null;this.blink.reset();this.gazeParticles.clear();
+  }
+  // In eye mode, every 07 object has dissolved or started to: the viewer's own blink ended the tracking.
+  finaleDissolveStarted(){
+    if(this.mode!=='eye'||this.navigation.carId!=='07')return false;
+    const targets=this.world.objects.targets.filter(t=>t.car==='07');
+    return targets.length>0&&targets.every(t=>t.gone||t.progress!==null);
   }
   finishPoint() {
     const training=this.phase==='calibrating';
@@ -370,7 +406,7 @@ class Experience {
       // Aggregate diagnostics only: no images, raw eye features or gaze history.
       console.info('[gaze-check]',{attempt:this.validationAttempt+1,delegate:this.tracker.delegate||'unreported',model:this.model.modelType,trainingCvError:this.model.trainingCvError,passed:report.passed,
         reason:report.code,medianError:report.medianError,maxPointError:report.maxPointError,
-        directionAccuracy:report.regionAccuracy,jitter:report.jitter,recheckPoints:report.retryIndices.map(index=>index+1)});
+        directionAccuracy:report.regionAccuracy,jitter:report.jitter,verticalSpan:report.verticalSpan,recheckPoints:report.retryIndices.map(index=>index+1)});
       if(!report.passed){
         if(this.validationAttempt<CALIBRATION.maxValidationRetries&&report.retryIndices.length){
           this.validationAttempt++;this.validationOrder=report.retryIndices;this.pointIndex=0;this.latest=null;
@@ -419,6 +455,8 @@ class Experience {
     }
 
     if(['calibrating','validating'].includes(this.phase)){
+      // release() (pagehide) leaves the phase but clears the point; nothing is measured until start() runs again.
+      if(!this.currentPoint)return;
       const elapsed=now-this.currentPoint.started;
       const samples=this.phase==='calibrating'?this.currentPoint.samples:this.currentPoint.predictions;
       const progress=Math.min(clamp((elapsed-this.currentPoint.settleMs)/CALIBRATION.captureMs,0,1),samples.length/CALIBRATION.minSamples);
@@ -434,7 +472,9 @@ class Experience {
       this.world.walk(state,dt);
       this.updateJourneyStatus(state);
       const canvas=byId('world');canvas.dataset.x=state.x.toFixed(3);canvas.dataset.z=state.z.toFixed(3);canvas.dataset.yaw=state.yaw.toFixed(3);
-      const paused=!state.moving&&now-this.walkStarted>700;
+      // A blink accepted while still walking into 07 stopped the camera for the finale: the viewer stands and
+      // watches the dissolve, so the pause notice ('눈을 다시 확인하면…') does not apply.
+      const paused=!state.moving&&now-this.walkStarted>700&&!this.finaleDissolveStarted();
       byId('pause-notice').hidden=!paused;
       if(paused)byId('pause-copy').textContent=messages[this.latest?.reason]||'눈을 다시 확인하면 이어서 걸어요.';
       if(state.arrived==='boarding')this.boardTrain();
@@ -476,13 +516,15 @@ class Experience {
   }
   visibilityChanged() {
     if(document.hidden)this.audio.update({phase:this.phase,paused:true});
-    this.navigation.invalidate();this.latest=null;this.tracker.setPaused(document.hidden||this.phase==='prologue');
+    // The prologue error screen keeps the tracker paused like the prologue itself: no samples are used there.
+    this.navigation.invalidate();this.latest=null;this.tracker.setPaused(document.hidden||['prologue','prologue-error'].includes(this.phase));
     if(this.phase==='prologue'){
       if(document.hidden)this.prologue.pause();else if(!(this.mode==='demo'&&this.demo.paused))this.prologue.resume();
     }
     this.gazeParticles.clear();this.blink.reset();
     if(this.mode==='demo'){this.demo.resetFocus();byId('demo-blink').style.opacity=0;}
-    if(!document.hidden&&['calibrating','validating'].includes(this.phase))this.nextTarget();
+    // After release() (pagehide, then visible again before pageshow) there is no point to restart.
+    if(!document.hidden&&['calibrating','validating'].includes(this.phase)&&this.currentPoint)this.nextTarget();
   }
   resized() {
     this.world.resize();
@@ -494,12 +536,10 @@ class Experience {
       if(['objects','aligning'].includes(this.phase)){this.world.align(this.navigation.carId,true);this.world.alignProgress(1);}
       this.demo.resetFocus();this.blink.reset();this.latest=null;this.navigation.invalidate();byId('demo-blink').style.opacity=0;return;
     }
-    if(['calibrating','validating','walking','boarding','objects','aligning','car-transition','prologue'].includes(this.phase)){
+    // Every eye phase that holds a calibration, including the forest-loading and prologue-error screens that
+    // lead back to walking. release() bumps serial, so a waitForCar() in progress does not return to walking.
+    if(['calibrating','validating','walking','boarding','objects','aligning','car-transition','prologue','car-loading','prologue-error'].includes(this.phase)){
       this.release();this.model.clear();this.showMessage('resize-required','화면 크기가 달라졌어요','새로운 화면에 맞춰 눈을 한 번 더 맞춰 주세요.','다시 맞추기',()=>this.start());
-    }else if(gazePhases.has(this.phase)){
-      // The film may continue, but a calibration for another viewport must not draw a false point.
-      this.tracker.stop();this.latest=null;this.model.clear();
-      this.updateGazeControl();
     }
   }
 }

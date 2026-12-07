@@ -85,6 +85,54 @@
     "assets/train/ground.png": {
       "bytes": 3097247,
       "sha256": "ae795b96cd889b41c4ffec011290c4dc117f76b72c5f73fae8b2fad4547e8094"
+    },
+    "assets/audio/prologue.mp3": {
+      "bytes": 159712,
+      "sha256": "5b922df55cd07808259b2cca273cb1891b3ae2ed5d51fbdd20896122338d182d"
+    },
+    "assets/audio/train-horn.mp3": {
+      "bytes": 364384,
+      "sha256": "e9675b87a2ad0b98a6135a6f4c176f7c7b3bf80e78e1659243fddeb5e2a141d7"
+    },
+    "assets/audio/carriage-door.wav": {
+      "bytes": 1903118,
+      "sha256": "d6298f7eb39e2a4dccf0d6796a58955a7fcdd705750701a52f705939cfc47817"
+    },
+    "assets/audio/hospital.mp3": {
+      "bytes": 231904,
+      "sha256": "6880792607fc17e2531f3f3ec0595f2636ad99c10fc812350420965cb54258bb"
+    },
+    "assets/audio/death-hospital.mp3": {
+      "bytes": 320320,
+      "sha256": "40002a602524fd3115d79d4140a1f8d659519f350d518b48ea0f3fa653b65151"
+    },
+    "assets/audio/home.wav": {
+      "bytes": 2701838,
+      "sha256": "a28d766b420493f1e98308694fc037f60e8847f6a0d31a8e21987b1271306541"
+    },
+    "assets/audio/playground.wav": {
+      "bytes": 1185456,
+      "sha256": "9169febeea46bda87f71df12175d01d08a4991e5643a941acae5df898aa6aa03"
+    },
+    "assets/audio/playground-second.mp3": {
+      "bytes": 184960,
+      "sha256": "f41e8199a7c9d20f7d7f8eb8bb76a634866a8bd8d02de128b47a8b8426733f8f"
+    },
+    "assets/audio/cafe.wav": {
+      "bytes": 1926158,
+      "sha256": "c4c951b0f05b2a413d4d1970aa79498acd020faf2945e2b1f59be4d7bb85baa1"
+    },
+    "assets/audio/forest.wav": {
+      "bytes": 2409998,
+      "sha256": "c902506f2c33df24d4259047177cc7f12dd1036e361007227df691552b83f2e1"
+    },
+    "assets/audio/incense.wav": {
+      "bytes": 2317838,
+      "sha256": "5536b9d7ea40198933c4502817e5d5608659b12aad188c918f9fa5da05b50139"
+    },
+    "assets/audio/footsteps.wav": {
+      "bytes": 3953220,
+      "sha256": "197c4829cf046681cdbd99b6f408f8cc19518c0c9c43393c619a8df4295a6d76"
     }
   }
 }

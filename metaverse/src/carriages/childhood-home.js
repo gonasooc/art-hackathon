@@ -97,7 +97,9 @@ export function buildChildhoodHomeCarriage() {
   const targets=[
     {id:'02-mural',group:mural(trim,brass),position:[-10.24,3.2,Z+.98],aim:[-10.18,3.2,Z+.98]},
     {id:'02-ceiling-light',group:chandelier(brass),position:[-10.1,3.73,Z],aim:[-10.1,3.37,Z+.48]},
-    {id:'02-shelf',group:shelf(timber,brass),position:[-10.12,F,Z+.97],aim:[-9.84,1.65,Z+.97]},
+    // Shelf aim at the middle of the lower door nearer the aisle, not the 2cm gap between the doors: a portrait gaze
+    // through the gap reached the back panel, which a wall box overlaps 2.1cm in front of it (the product treats that as hidden).
+    {id:'02-shelf',group:shelf(timber,brass),position:[-10.12,F,Z+.97],aim:[-9.84,1.6,Z+.625]},
   ];
   return {group,targets,update(dt,reduced){if(group.visible&&!reduced){outside.position.x=(outside.position.x+Math.min(dt,.1)*.45)%3.2;}}};
 }
