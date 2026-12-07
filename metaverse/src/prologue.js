@@ -26,6 +26,17 @@ export class PlanetPrologue {
   try{await this.video.play();}catch(error){if(token===this.token&&this.active&&!this.paused&&error.name!=='AbortError')this.fail();}
  }
  pause(){this.paused=true;this.token++;this.video.pause();}
+ // The auto demo's start screen: load the film's opening while the viewer has not touched yet. Resolves when it
+ // can play (or on an error, or after 8s: a slow or broken film must not keep the start button off).
+ preload(){
+  const video=this.video;video.preload='auto';
+  if(!video.getAttribute('src'))video.src=new URL('../assets/films/planet-womb.mp4',import.meta.url).href;
+  return new Promise(resolve=>{
+   if(video.readyState>=3){resolve();return;}
+   let timer=null;const done=()=>{clearTimeout(timer);video.removeEventListener('canplay',done);video.removeEventListener('error',done);resolve();};
+   video.addEventListener('canplay',done);video.addEventListener('error',done);timer=setTimeout(done,8000);
+  });
+ }
  resume(){if(!this.active||this.failed)return;this.paused=false;this.play();}
  fail(){if(this.failed)return;this.failed=true;this.pause();this.layer.dataset.stage='error';this.onError();}
  finish(){

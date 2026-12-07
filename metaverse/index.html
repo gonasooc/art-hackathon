@@ -8,6 +8,8 @@
   <title>시선이 데려가는 곳</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23171d1b'/%3E%3Cellipse cx='32' cy='32' rx='21' ry='12' stroke='%23e5dfce' fill='none' stroke-width='2'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23e5dfce'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
+  <!-- A QR link (?mode=visual) opens on the demo's start screen (prologue poster and its 시작 button), never the first screen, also before app.js runs. -->
+  <script>if(new URLSearchParams(location.search).get('mode')==='visual')document.documentElement.dataset.entry='visual';</script>
   <script type="module" src="./src/app.js"></script>
 </head>
 <body data-phase="idle">
@@ -21,6 +23,7 @@
   <header class="masthead"><a href="../" aria-label="프로젝트 목록으로 돌아가기">FORGOTTEN TOWN</a></header>
   <main>
     <div id="car-loading" role="status" hidden>숲을 불러오는 중…</div>
+    <div id="tap-start" class="tap-start" hidden><button id="tap-start-button" class="primary" type="button" disabled>시작</button></div>
     <section id="intro" class="intro" aria-labelledby="title">
       <h1 id="title">시선이<br>데려가는 곳<span class="period">.</span></h1>
       <button id="start" class="primary" type="button">시선으로 시작 <span aria-hidden="true">↗</span></button>

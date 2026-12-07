@@ -16,11 +16,15 @@ import { buildCafeCarriage } from './carriages/cafe.js';
 import { buildForestGLTFCarriage } from './carriages/forest-gltf.js';
 import { buildDeathHospitalCarriage } from './carriages/death-hospital.js';
 import { buildIncenseCarriage } from './carriages/incense.js';
-import { sunlitRoom } from './carriages/memory-room-kit.js';
+import { sunlitRoom, setTextureAnisotropy } from './carriages/memory-room-kit.js';
 import { HandheldMotion } from './handheld.js';
 import { box, boxes, tube, archGeometry, buildTrain, buildInterior, plaque } from './train-geometry.js';
 
 const smooth = value => value * value * (3 - 2 * value);
+// Both train textures mirror at every tile edge (MirroredRepeatWrapping, and the ground's cells flip in turn). With
+// no shift a mirror line runs down the middle of the platform view (x=0) and reads as a butterfly. Half a tile moves
+// the lines off the viewer's axis: the membrane tile is 190m/4 wide, a ground cell 5m.
+const MEMBRANE_SHIFT=.5,GROUND_SHIFT=2.5;
 
 export class TrainWorld {
   constructor(canvas) {
@@ -33,6 +37,7 @@ export class TrainWorld {
     const gl=this.renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');
     const software=debug&&/SwiftShader|llvmpipe|Software/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,software?.75:1.5));
+    setTextureAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.1;
     this.scene=new THREE.Scene();this.scene.background=new THREE.Color(0xe2b4a4);
@@ -90,6 +95,10 @@ export class TrainWorld {
       if(spec.load){spec.register=register;}else register();
     }
     this.finale=this.extraCarriages.get('07').finale;
+    // The dark rooms (01, 06, 07) are mostly slow gradients of a few 8-bit steps: dither their surfaces so phone
+    // panels do not show bands. Targets keep their own materials (MemoryObjects clones them).
+    for(const root of [this.hospital,this.extraCarriages.get('06').group,this.extraCarriages.get('07').group])
+      root.traverse(mesh=>{if(mesh.isMesh)for(const material of [].concat(mesh.material))material.dithering=true;});
     const loadAssets=()=>{
       // A file still downloading from the failed attempt is awaited, not requested again; only its own
       // failure forgets it.
@@ -98,7 +107,7 @@ export class TrainWorld {
       },error=>{file.loading=null;throw error;}));
       const ready=Promise.all(pending).then(()=>{
         this.interiorTexture.needsUpdate=true;
-        const environment=this.membraneTexture.clone();environment.repeat.set(1,1);
+        const environment=this.membraneTexture.clone();environment.repeat.set(1,1);environment.offset.set(0,0);
         environment.mapping=THREE.EquirectangularReflectionMapping;environment.needsUpdate=true;
         const generator=new THREE.PMREMGenerator(this.renderer);
         this.environmentTarget=generator.fromEquirectangular(environment);
@@ -134,7 +143,7 @@ export class TrainWorld {
       }
     }
     const ground=new THREE.Mesh(groundGeometry,new THREE.MeshStandardMaterial({map:this.groundTexture,color:0xc8a181,roughness:1}));
-    ground.rotation.x=-Math.PI/2;ground.position.set(0,-.08,TRAIN.centerZ);
+    ground.rotation.x=-Math.PI/2;ground.position.set(GROUND_SHIFT,-.08,TRAIN.centerZ);
     this.ground=ground;this.scene.add(ground);
     const shadowCanvas=document.createElement('canvas');shadowCanvas.width=256;shadowCanvas.height=128;
     const shadowContext=shadowCanvas.getContext('2d');shadowContext.scale(1,.5);
@@ -274,8 +283,20 @@ export class TrainWorld {
     if(id==='06'||id==='07')this.finale?.prepareStills();
     if(id==='07')this.finale?.prepare(this.motionPreference.matches);
   }
-  resize() {
-    this.renderer.setSize(innerWidth,innerHeight,false);this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();this.needsRender=true;
+  // Returns false (and changes nothing) when the size and pixel ratio are what was last applied: a resize event
+  // without a change does not reallocate the drawing buffer. keepHorizontal (the auto demo's observation, when only
+  // the mobile toolbar changed the height) keeps the horizontal field instead of the vertical one, so the framed
+  // targets keep their size and the view only gains or loses a strip at the top and bottom.
+  resize({keepHorizontal=false}={}) {
+    const width=innerWidth,height=innerHeight,ratio=this.renderer.getPixelRatio();
+    if(this.applied&&this.applied[0]===width&&this.applied[1]===height&&this.applied[2]===ratio)return false;
+    this.applied=[width,height,ratio];
+    const aspect=width/height,previous=this.camera.aspect;
+    if(keepHorizontal&&previous>0&&previous!==aspect){
+      const tangent=Math.tan(THREE.MathUtils.degToRad(this.camera.fov/2))*previous/aspect;
+      this.camera.fov=Math.min(120,THREE.MathUtils.radToDeg(2*Math.atan(tangent)));
+    }
+    this.renderer.setSize(width,height,false);this.camera.aspect=aspect;this.camera.updateProjectionMatrix();this.needsRender=true;
     // The fallback framing depends on the aspect. While the fallback still holds the camera, the turn goes on from
     // the pose last drawn to the new framing over the time that is left (a settled one moves to it). Once the
     // inspector has taken the camera (finalCamera is null) only the aspect changes.
@@ -286,6 +307,7 @@ export class TrainWorld {
       else{c.from.copy(target.position);c.rotation.copy(target.quaternion);c.to.copy(target.position);c.toRotation.copy(target.quaternion);c.elapsed=c.seconds;
         this.camera.position.copy(target.position);this.camera.quaternion.copy(target.quaternion);}
     }
+    return true;
   }
 
   reset() {
@@ -295,7 +317,7 @@ export class TrainWorld {
 
     this.boarded=false;this.rideTime=0;this.transition=null;this.alignment=null;
     this.sleepers.position.x=0;this.passingLights.position.x=0;this.dust.position.x=0;
-    this.ground.position.x=0;this.groundTexture.offset.set(0,0);this.membraneTexture.offset.set(0,0);
+    this.ground.position.x=GROUND_SHIFT;this.groundTexture.offset.set(0,0);this.membraneTexture.offset.set(MEMBRANE_SHIFT,0);
     for(const wheel of this.wheels)wheel.rotation.z=0;
     for(const lamp of this.lamps)lamp.rotation.z=0;
     this.liningMaterial.opacity=.8;this.needsRender=true;
@@ -441,6 +463,20 @@ export class TrainWorld {
     c.from.copy(this.drawn?this.drawn.position:this.camera.position);c.rotation.copy(this.drawn?this.drawn.quaternion:this.camera.quaternion);
     c.elapsed=0;c.seconds=seconds;
   }
+  filmCovers(){
+    const f=this.finale;
+    return this.activeCar==='07'&&f.active&&!f.failed&&f.mix>=1&&!f.layer.hidden&&f.layer.style.opacity==='1';
+  }
+  // canvas.dataset.objectState (read by the tests) is rewritten only when a target's progress or gone changed;
+  // the check compares in place and builds nothing.
+  writeObjectState(){
+    const targets=this.objects.targets,seen=this.objectSeen??=[];
+    let changed=seen.length!==targets.length*3;
+    if(!changed)for(let i=0,k=0;i<targets.length;i++,k+=3){const t=targets[i];if(seen[k]!==t.id||seen[k+1]!==t.progress||seen[k+2]!==t.gone){changed=true;break;}}
+    if(!changed&&this.canvas.dataset.objectState!==undefined)return;
+    seen.length=targets.length*3;for(let i=0,k=0;i<targets.length;i++,k+=3){const t=targets[i];seen[k]=t.id;seen[k+1]=t.progress;seen[k+2]=t.gone;}
+    this.canvas.dataset.objectState=JSON.stringify(targets.map(t=>({id:t.id,progress:t.progress,gone:t.gone})));
+  }
   render(dt=0) {
     this.objects?.update(dt,this.motionPreference.matches);
     if(this.activeCar==='07'){
@@ -448,7 +484,8 @@ export class TrainWorld {
       this.finale.update(dt,this.motionPreference.matches);
       if(this.finale.active&&this.finale.failed&&!this.fallbackFramed)this.frameFallback();
       if(this.finale.active){
-        this.canvas.dataset.finale=this.finale.complete?'held':'blooming';this.canvas.dataset.finaleTime=this.finale.elapsed.toFixed(3);
+        const stage=this.finale.complete?'held':'blooming',time=this.finale.elapsed.toFixed(3),data=this.canvas.dataset;
+        if(data.finale!==stage)data.finale=stage;if(data.finaleTime!==time)data.finaleTime=time;
         if(dt>0)this.needsRender=true;
       }
       if(this.finalCamera?.fallback){
@@ -471,8 +508,8 @@ export class TrainWorld {
     if(this.lastFocusedId!==this.objects.focusedId){this.lastFocusedId=this.objects.focusedId;this.needsRender=true;}
     const extra=this.extraCarriages?.get(this.activeCar);
     if(extra?.update){extra.update(dt,this.motionPreference.matches);if(dt>0)this.needsRender=true;}
-    if(this.objects)this.canvas.dataset.objectState=JSON.stringify(this.objects.targets.map(t=>({id:t.id,progress:t.progress,gone:t.gone})));
-    if(this.objects?.targets.some(t=>t.progress!==null))this.needsRender=true;
+    if(this.objects)this.writeObjectState();
+    if(this.objects)for(const t of this.objects.targets)if(t.progress!==null){this.needsRender=true;break;}
     const animate=this.boarded&&this.exteriorEnvironment.visible&&!this.motionPreference.matches&&dt>0;
 
     if(!this.needsRender&&!animate)return;
@@ -480,7 +517,7 @@ export class TrainWorld {
       this.rideTime+=Math.min(dt,.08);const distance=this.rideTime*TRAIN.scenerySpeed;
       this.canvas.dataset.sceneryDistance=distance.toFixed(3);
       this.sleepers.position.x=-(distance%.72);this.passingLights.position.x=-(distance%6);this.dust.position.x=-(distance%20);
-      this.ground.position.x=-(distance%10);this.membraneTexture.offset.x=distance/160;
+      this.ground.position.x=GROUND_SHIFT-(distance%10);this.membraneTexture.offset.x=MEMBRANE_SHIFT+distance/160;
       for(const wheel of this.wheels)wheel.rotation.z=-distance/.38;
       for(let i=0;i<this.lamps.length;i++)this.lamps[i].rotation.z=Math.sin(this.rideTime*.8+i*.6)*.012;
       this.liningMaterial.opacity=.8+Math.sin(this.rideTime*1.1)*.008;
@@ -488,10 +525,14 @@ export class TrainWorld {
     // These rooms have stationary sunlight. Redraw its depth map only when an
     // object starts disappearing, is restored, or the room changes.
     if(extra?.sunlight){
-      const key=this.activeCar+this.objects.targets.filter(t=>t.car===this.activeCar).map(t=>t.gone||t.progress!==null?'0':'1').join('');
-      if(key!==this.shadowState){extra.sunlight.shadow.needsUpdate=true;this.shadowState=key;}
-    }else this.shadowState=null;
-    this.renderer.render(this.scene,this.camera);
+      // Which of this room's targets still stand, as bits (no string per frame).
+      let key=0,bit=1;for(const t of this.objects.targets)if(t.car===this.activeCar){if(!(t.gone||t.progress!==null))key+=bit;bit*=2;}
+      if(this.shadowCar!==this.activeCar||key!==this.shadowState){extra.sunlight.shadow.needsUpdate=true;this.shadowState=key;this.shadowCar=this.activeCar;}
+    }else{this.shadowState=null;this.shadowCar=null;}
+    // The film (or its held last frame) is opaque over the whole screen once its blend is done: a 3D frame under it
+    // is never seen. The loading wait, the blend and the smoke-lettering fallback still draw.
+    if(this.filmCovers())this.covered=(this.covered||0)+1;
+    else this.renderer.render(this.scene,this.camera);
     // The pose last drawn: where a fallback turn starts (frameFallback, resize).
     this.drawn??={position:new THREE.Vector3(),quaternion:new THREE.Quaternion()};
     this.drawn.position.copy(this.camera.position);this.drawn.quaternion.copy(this.camera.quaternion);

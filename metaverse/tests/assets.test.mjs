@@ -12,6 +12,8 @@ test('every pinned asset exists and matches the deployment manifest',async()=>{
     const buffer=await readFile(new URL(file,root));assert.equal(buffer.length,expected.bytes,file);
     assert.equal(createHash('sha256').update(buffer).digest('hex'),expected.sha256,file);
   }
+  const ending=await readFile(new URL('assets/films/incense-ending.mp4',root));
+  assert.ok(ending.includes(Buffer.from('vide')));assert.ok(!ending.includes(Buffer.from('soun')));
   for(const name of ['resonance','afterimage']){
     const film=await readFile(new URL(`assets/films/${name}.mp4`,root));
     assert.ok(film.includes(Buffer.from('vide')));assert.ok(film.includes(Buffer.from('soun')),'film must contain a real audio track');

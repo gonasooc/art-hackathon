@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three/three.module.js';
 import {buildBlackLeopard} from './carriages/black-leopard.js';
 import {TRAIN} from './config.js';
 import {box,tube,plaque} from './train-geometry.js';
+import {contactShadow} from './carriages/memory-room-kit.js';
 import {buildOccluders,directOccluders,hitOccluded} from './occlusion.js';
 
 const material=(color,roughness=.5,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
@@ -20,8 +21,12 @@ export class MemoryObjects {
  constructor(scene){
   this.scene=scene;this.targets=[];this.ray=new THREE.Raycaster();this.sprite=smokeTexture();this.car='00';
   const seat=chair();seat.rotation.y=Math.PI/2;seat.scale.setScalar(.85);
+  // 01 has no shadow-casting light: a contact blob keeps the leopard on the floor (it fades with the leopard).
+  const leopard={id:'01-leopard',group:buildBlackLeopard(),position:[-9,TRAIN.floorY,TRAIN.centerZ+.55],aim:[-9,1.65,-7.35]};
+  // The hospital floor slab (buildHospital) is 1.1±.06: its top, not TRAIN.floorY, is the surface the leopard shows on.
+  leopard.followers=[contactShadow(scene,leopard,1.16)];
   this.register('01',[
-   {id:'01-leopard',group:buildBlackLeopard(),position:[-9,TRAIN.floorY,TRAIN.centerZ+.55],aim:[-9,1.65,-7.35]},
+   leopard,
    {id:'01-chair',group:seat,position:[-8.25,TRAIN.floorY,TRAIN.centerZ-.85],aim:[-8.48,1.89,-8.75]}],'00');
  }
  // Registers one carriage's targets and applies visibility for the active carriage. Registration is idempotent per
@@ -74,7 +79,7 @@ float memoryNoise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mi
  // and until 85% of its dissolve; its smoke only in the active carriage.
  show(t){const visible=t.car===this.car&&!t.gone&&!(t.fraction>=.85);for(const part of t.parts)part.visible=visible;if(t.smoke)t.smoke.visible=t.car===this.car;}
  setCar(car){this.car=car;this.focusedId=null;for(const t of this.targets)this.show(t);}
- reset(car=null){for(const t of this.targets){if(car!==null&&t.car!==car)continue;t.gone=false;t.progress=null;t.fraction=null;for(const part of t.parts)part.traverse(m=>{if(m.isMesh){m.material.opacity=1;m.material.depthWrite=true;m.castShadow=m.userData.memoryCastsShadow;}});t.uniforms.forEach(u=>u.value=0);if(t.smoke){this.scene.remove(t.smoke);t.smoke.geometry.dispose();t.smoke.material.dispose();t.smoke=null;}}this.setCar(car===null?'00':this.car);}
+ reset(car=null){for(const t of this.targets){if(car!==null&&t.car!==car)continue;t.gone=false;t.progress=null;t.fraction=null;for(const part of t.parts)part.traverse(m=>{if(m.isMesh){m.material.opacity=1;m.material.depthWrite=!m.userData.contactShadow;m.castShadow=m.userData.memoryCastsShadow;}});t.uniforms.forEach(u=>u.value=0);if(t.smoke){this.scene.remove(t.smoke);t.smoke.geometry.dispose();t.smoke.material.dispose();t.smoke=null;}}this.setCar(car===null?'00':this.car);}
  // Occluders (occlusion.js) of one carriage: its opaque, visible meshes other than the targets' parts.
  // TrainWorld sets them on every carriage change; pick() uses them only for that carriage. null (collecting them
  // failed) means that carriage is picked without occlusion.

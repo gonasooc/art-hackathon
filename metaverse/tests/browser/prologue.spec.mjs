@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
-import {simulatedEyes} from './support.mjs';
+import {simulatedEyes,openVisualDemo} from './support.mjs';
 
 const cache=new URL('../../.cache/planet-reference/',import.meta.url);
 async function cleanShot(page,name){
@@ -12,7 +12,7 @@ test('original planet film plays without a camera and blends into the unchanged 
  test.setTimeout(60000);await page.setViewportSize({width:1280,height:720});const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{navigator.mediaDevices.getUserMedia=()=>{throw new Error('The prologue must not open a camera');};});
- await page.goto('./?mode=visual');const video=page.locator('#prologue-video');
+ await openVisualDemo(page);const video=page.locator('#prologue-video');
  await expect(page.locator('body')).toHaveAttribute('data-phase','prologue');
  await expect.poll(()=>video.evaluate(v=>v.currentTime)).toBeGreaterThan(.6);
  await page.locator('#demo-pause').click();await expect(video).toHaveJSProperty('paused',true);
@@ -51,10 +51,10 @@ test('switching to demo inside the prologue resumes the current video time',asyn
 
 test('reduced motion uses the still planet; a missing video can continue at the platform',async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});const films=[];page.on('request',r=>{if(r.url().endsWith('planet-womb.mp4'))films.push(r.url());});
- await page.goto('./?mode=visual');await expect(page.locator('#prologue-still')).toBeVisible();await expect(page.locator('#prologue-video')).toBeHidden();
+ await openVisualDemo(page);await expect(page.locator('#prologue-still')).toBeVisible();await expect(page.locator('#prologue-video')).toBeHidden();
  await expect(page.locator('body')).toHaveAttribute('data-phase','walking');expect(films).toEqual([]);
  await page.emulateMedia({reducedMotion:'no-preference'});await page.route('**/assets/films/planet-womb.mp4',route=>route.abort());
- await page.goto('./?mode=visual');await expect(page.locator('body')).toHaveAttribute('data-phase','prologue-error');
+ await openVisualDemo(page);await expect(page.locator('body')).toHaveAttribute('data-phase','prologue-error');
  await page.getByRole('button',{name:'기차 앞에서 계속'}).click();await expect(page.locator('body')).toHaveAttribute('data-phase','walking');
  await expect(page.locator('#prologue-layer')).toBeHidden();
 });

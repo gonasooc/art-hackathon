@@ -205,3 +205,15 @@ body[data-phase="prologue"] .vignette{opacity:0}
 }
 
 #car-loading { position:fixed; z-index:7; left:50%; top:50%; transform:translate(-50%,-50%); padding:16px 24px; background:#15202aeb; color:var(--paper); border:1px solid #d1b47e55; border-radius:8px; font-size:14px; }
+
+/* The auto demo opened by URL (the exhibition QR) waits on the prologue poster with one start button in thumb reach.
+   Before app.js runs, index.html marks the entry so this screen, not the first screen, is what paints (button disabled). */
+.tap-start { position: fixed; inset: 0; z-index: 6; display: flex; align-items: flex-end; justify-content: center; pointer-events: none;
+  padding: 0 max(24px, env(safe-area-inset-right)) max(16vh, calc(env(safe-area-inset-bottom) + 56px)) max(24px, env(safe-area-inset-left)); }
+.tap-start .primary { pointer-events: auto; width: min(320px, 100%); min-height: 56px; justify-content: center; font-size: 16px; letter-spacing: .08em; }
+.tap-start .primary:disabled { cursor: wait; transform: none; background: var(--paper); }
+body[data-phase="visual-start"] .vignette { opacity: 0; }
+html[data-entry="visual"] body[data-phase="idle"] #prologue-layer[hidden] { display: block !important; }
+html[data-entry="visual"] body[data-phase="idle"] #tap-start[hidden] { display: flex !important; }
+html[data-entry="visual"] body[data-phase="idle"] #intro, html[data-entry="visual"] body[data-phase="idle"] .masthead { visibility: hidden; }
+html[data-entry="visual"] body[data-phase="idle"] .vignette { opacity: 0; }

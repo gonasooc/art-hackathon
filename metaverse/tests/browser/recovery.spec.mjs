@@ -73,6 +73,9 @@ test('the demo reopens after the train texture failed once',async({page})=>{
  await expect(page.locator('#world')).toHaveAttribute('data-assets','error');
  await page.locator('#message-action').click();
  await expect(page.locator('#world')).toHaveAttribute('data-assets','ready');
+ // Back on the start screen, now ready: its touch starts the prologue.
+ await expect(body(page)).toHaveAttribute('data-phase','visual-start');
+ await page.locator('#tap-start-button').click();
  await expect(body(page)).toHaveAttribute('data-phase','prologue');
  expect(membrane.requests).toBe(2);expect(errors).toEqual([]);
 });

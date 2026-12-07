@@ -44,7 +44,7 @@ export function collectOccluders(roots,{excludeMeshes=new Set(),assumeVisible=ne
 
 const slotCount=geometry=>geometry.index?geometry.index.count:geometry.attributes.position.count;
 export const triangleCount=geometry=>Math.floor(slotCount(geometry)/3);
-const morphed=mesh=>Object.values(mesh.geometry?.morphAttributes||{}).some(list=>list?.length);
+const morphed=mesh=>{const attributes=mesh.geometry?.morphAttributes;for(const key in attributes)if(attributes[key]?.length)return true;return false;};
 // Meshes whose drawn shape is not their stored positions and matrix: always tested with their own raycast.
 const live=mesh=>mesh.isSkinnedMesh||mesh.isBatchedMesh||morphed(mesh);
 // three's raycast reads three slots from any start below the range end; only whole-triangle ranges split exactly.
@@ -56,7 +56,7 @@ const splittable=(mesh,minTriangles)=>mesh.isMesh&&!mesh.isInstancedMesh&&!live(
 
 // Everything about a mesh that changes what its raycast can hit, apart from its matrix. Compared by identity
 // and version, so a replaced or edited attribute, index, group list, draw range or instance set is noticed.
-function shapeOf(mesh){
+export function shapeOf(mesh){
   const g=mesh.geometry,p=g?.attributes.position,i=g?.index,data=p?.isInterleavedBufferAttribute?p.data:null;
   const list=[g,p,data,data?data.version:p?.version,i,i?.version,g?.drawRange.start,g?.drawRange.count,
     Array.isArray(mesh.material)?mesh.material.length:-1,morphed(mesh)];
@@ -65,6 +65,16 @@ function shapeOf(mesh){
   return list;
 }
 const sameShape=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+// sameShape(shape, shapeOf(mesh)) without building the new list: refresh() runs on every pick, for every record.
+export function matchesShape(s,mesh){
+  const g=mesh.geometry,p=g?.attributes.position,i=g?.index,data=p?.isInterleavedBufferAttribute?p.data:null;
+  if(s[0]!==g||s[1]!==p||s[2]!==data||s[3]!==(data?data.version:p?.version)||s[4]!==i||s[5]!==i?.version
+    ||s[6]!==g?.drawRange.start||s[7]!==g?.drawRange.count||s[8]!==(Array.isArray(mesh.material)?mesh.material.length:-1)||s[9]!==morphed(mesh))return false;
+  let k=10;const groups=g?.groups;
+  if(groups)for(let n=0;n<groups.length;n++,k+=3){const group=groups[n];if(s[k]!==group.start||s[k+1]!==group.count||s[k+2]!==group.materialIndex)return false;}
+  if(mesh.isInstancedMesh){if(s[k]!==mesh.instanceMatrix||s[k+1]!==mesh.instanceMatrix.version||s[k+2]!==mesh.count)return false;k+=3;}
+  return k===s.length;
+}
 
 // The slot ranges Mesh.raycast would test, with the material index each range uses.
 function ranges(geometry,material){
@@ -226,7 +236,7 @@ export class Occluders{
       if(record.live)continue;
       const e=record.mesh.matrixWorld.elements;
       let moved=false;for(let i=0;i<16;i++)if(e[i]!==record.matrix[i]){moved=true;break;}
-      if(moved||!sameShape(record.shape,shapeOf(record.mesh))){record.live=true;changed=true;}
+      if(moved||!matchesShape(record.shape,record.mesh)){record.live=true;changed=true;}
     }
     if(changed)this.build();
   }

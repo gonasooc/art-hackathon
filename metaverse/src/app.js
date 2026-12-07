@@ -12,11 +12,19 @@ import { JourneyAudio } from './journey-audio.js';
 
 const byId=id=>document.getElementById(id);
 const gazePhases=new Set(['walking','boarding','aligning','objects','car-transition']);
+// Phases whose frames advance the 3D world, and those whose sounds play (the frame loop asks every frame).
+const animatedPhases=new Set(['walking','boarding','aligning','objects','car-transition','finale']),soundPhases=new Set(['prologue',...animatedPhases]);
+// The frame loop sets these every frame: write only a changed value (an equal write still costs a DOM mutation).
+const setData=(element,key,value)=>{if(element.dataset[key]!==value)element.dataset[key]=value;};
+const setFlag=(element,property,value)=>{if(element[property]!==value)element[property]=value;};
 const messages={face:'얼굴을 화면 정면에 두어 주세요.',blink:'눈을 뜨고 점을 바라봐 주세요.',distance:'화면에서 팔 길이 정도 떨어져 앉아 주세요.',pose:'보정할 때의 자세로 돌아와 주세요.',inference:'눈을 다시 읽고 있어요. 다른 카메라 앱과 무거운 탭을 닫아 주세요.',stale:'눈 추적이 느려 잠시 멈췄어요. 다른 탭을 닫아 주세요.'};
 const poseMatches=(pose,anchor)=>Math.abs(pose[0]-anchor[0])<.055&&Math.abs(pose[1]-anchor[1])<.065&&Math.abs(pose[2]/anchor[2]-1)<.2&&Math.abs(pose[3]-anchor[3])<.16&&Math.abs(pose[4]-anchor[4])<.16;
 
 class Experience {
   constructor() {
+    // index.html marks a ?mode=visual entry so the first screen does not flash while modules load. From here on
+    // the phase decides what shows (awaitVisualStart below sets it in this same task, before any paint).
+    delete document.documentElement.dataset.entry;
     this.phase='idle';this.mode='eye';this.prologueSeen=false;this.serial=0;this.playAttempt=0;this.viewport=[innerWidth,innerHeight];
     this.blink=new BlinkInteraction();this.exitOpen=false;this.model=new GazeModel();this.navigation=new TrainJourney();
     this.gazeParticles=new GazeParticles(byId('gaze-particles'));
@@ -36,6 +44,7 @@ class Experience {
     this.visual=new VisualInspector(this.world);
     this.demo=new VisualDemo(this.world);
     byId('visual-start').addEventListener('click',()=>this.startVisual({restart:true}));
+    byId('tap-start-button').addEventListener('click',()=>{if(this.phase==='visual-start'&&!byId('tap-start-button').disabled)this.startVisual({restart:true});});
     byId('demo-switch').addEventListener('click',()=>this.startVisual());
     byId('demo-restart').addEventListener('click',()=>this.startVisual({restart:true}));
     byId('demo-pause').addEventListener('click',()=>this.toggleDemo());
@@ -86,6 +95,7 @@ class Experience {
     window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
     byId('world').addEventListener('webglcontextlost',event=>{event.preventDefault();this.release();this.showMessage('error','공간이 잠시 끊겼어요','다른 그래픽 앱을 닫고 새로고침해 주세요.','새로고침',()=>location.reload());});
     let previous=performance.now();
+    const particleOptions={active:false,reducedMotion:false},audioOptions={};
     const frame=()=>{
       // A frame that throws must not end the loop (a dead loop freezes every phase): re-request it in finally.
       try {
@@ -97,35 +107,41 @@ class Experience {
           const frozen=this.mode==='demo'&&(this.demo.paused||this.demo.preparing);
           if(!frozen)this.update(now,dt);
           // The opaque eye-setup screen needs no 3D redraws; reserve GPU time for inference.
-          if(!['loading','calibrating','validating'].includes(this.phase))this.world.render(!frozen&&(this.phase==='visual'?!this.visual.paused:['walking','boarding','aligning','objects','car-transition','finale'].includes(this.phase))?dt:0);
-          this.gazeParticles.render(performance.now(),this.latest,{active:!frozen&&gazePhases.has(this.phase),reducedMotion:this.world.motionPreference.matches});
+          if(this.phase!=='loading'&&this.phase!=='calibrating'&&this.phase!=='validating')this.world.render(!frozen&&(this.phase==='visual'?!this.visual.paused:animatedPhases.has(this.phase))?dt:0);
+          particleOptions.active=!frozen&&gazePhases.has(this.phase);particleOptions.reducedMotion=this.world.motionPreference.matches;
+          this.gazeParticles.render(performance.now(),this.latest,particleOptions);
         }
-        const footstepPaused=document.hidden||(this.mode==='demo'&&(this.demo.paused||this.demo.preparing))||!['walking','visual'].includes(this.phase);
-        this.audio.update({phase:this.phase,carId:this.navigation.carId,journeyStage:this.navigation.stage,travelDistance:this.navigation.walker.z,playgroundStartedCount:this.world.objects.targets.filter(t=>t.car==='03'&&(t.gone||t.progress!==null)).length,dt,moving:this.phase==='visual'?this.visual.moving:this.phase==='walking'&&this.navigation.walker.moving,footstepsPaused:footstepPaused,paused:document.hidden||(this.mode==='demo'&&(this.demo.paused||this.demo.preparing))||!['prologue','walking','boarding','aligning','objects','car-transition','finale'].includes(this.phase)});
+        // One options object for the whole session; audio.update reads it and keeps nothing.
+        const held=document.hidden||(this.mode==='demo'&&(this.demo.paused||this.demo.preparing));
+        let playground=0;for(const t of this.world.objects.targets)if(t.car==='03'&&(t.gone||t.progress!==null))playground++;
+        Object.assign(audioOptions,{phase:this.phase,carId:this.navigation.carId,journeyStage:this.navigation.stage,travelDistance:this.navigation.walker.z,playgroundStartedCount:playground,dt,
+          moving:this.phase==='visual'?this.visual.moving:this.phase==='walking'&&this.navigation.walker.moving,footstepsPaused:held||this.phase!=='walking'&&this.phase!=='visual',paused:held||!soundPhases.has(this.phase)});
+        this.audio.update(audioOptions);
       } finally {this.raf=requestAnimationFrame(frame);}
     };
     this.raf=requestAnimationFrame(frame);
     const query=new URLSearchParams(location.search);
-    // Opened without an input: the sounds are created now and unlocked at the next real input.
-    if(query.get('mode')==='visual')this.startVisual({restart:true,gesture:false});
+    // The exhibition QR opens ?mode=visual: it waits for one touch on 시작, which starts the demo and its sounds.
+    if(query.get('mode')==='visual')this.awaitVisualStart();
     if(query.get('mode')==='inspect')this.startInspector(query.get('car'),{gesture:false});
   }
   setPhase(phase) {
     this.phase=phase;document.body.dataset.phase=phase;document.body.dataset.mode=this.mode;
-    byId('mobile-controls-toggle').hidden=this.mode!=='demo'||['idle','error'].includes(phase);
+    byId('mobile-controls-toggle').hidden=this.mode!=='demo'||['idle','error','visual-start'].includes(phase);
     if(phase==='idle'||this.demo?.preparing){document.body.dataset.controlsOpen='false';byId('mobile-controls-toggle').setAttribute('aria-expanded','false');byId('mobile-controls-toggle').textContent='조작';}
     byId('car-loading').hidden=phase!=='car-loading';
     byId('intro').hidden=phase!=='idle';
     byId('setup').hidden=!['loading','calibrating','validating'].includes(phase);
     byId('target').hidden=!['calibrating','validating'].includes(phase);
-    byId('prologue-layer').hidden=phase!=='prologue';
+    byId('prologue-layer').hidden=!['prologue','visual-start'].includes(phase);
+    byId('tap-start').hidden=phase!=='visual-start';
     byId('ending').hidden=phase!=='ended';
     byId('finale-controls').hidden=true;
     byId('finale-restart').textContent=this.mode==='demo'?'다시 시연':'다시 탑승하기';
     byId('demo-switch').hidden=this.mode!=='eye'||!this.world||['idle','ended','finale'].includes(phase);
-    byId('demo-controls').hidden=this.mode!=='demo'||['idle','error'].includes(phase);
+    byId('demo-controls').hidden=this.mode!=='demo'||['idle','error','visual-start'].includes(phase);
     byId('message').hidden=!['error','calibration-failed','playback-blocked','video-error','resize-required','prologue-error'].includes(phase);
-    byId('leave').hidden=['idle','ended'].includes(phase);
+    byId('leave').hidden=['idle','ended','visual-start'].includes(phase);
     byId('leave').innerHTML=this.mode==='demo'?'시연 종료 <span aria-hidden="true">×</span>':phase==='visual'?'테스트 종료 <span aria-hidden="true">×</span>':'체험 종료 <span aria-hidden="true">×</span>';
     byId('pause-notice').hidden=true;
     byId('journey-status').hidden=!gazePhases.has(phase);
@@ -149,7 +165,7 @@ class Experience {
   }
   updateJourneyStatus(state) {
     this.updateDemoNavigation();
-    document.body.dataset.journeyStage=state.stage;document.body.dataset.carriage=state.carId||'';
+    setData(document.body,'journeyStage',state.stage);setData(document.body,'carriage',state.carId||'');
     const label=state.stage==='platform'?'PLATFORM':state.stage==='boarding'?'DEPARTURE':state.carId||'00';
     const title=state.stage==='platform'?'탑승 전':state.stage==='boarding'?'첫 번째 칸으로':CARRIAGES.find(car=>car.id===state.carId)?.title||'';
     if(byId('journey-number').textContent!==label)byId('journey-number').textContent=label;
@@ -195,6 +211,27 @@ class Experience {
       if(serial!==this.serial)return;
       this.release();this.showMessage('error','공간을 준비하지 못했어요','이미지 파일을 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.','다시 열기',()=>this.startInspector(car));
     }
+  }
+  // The auto demo opened by URL (the exhibition QR): the prologue poster with one 시작 button. While it waits, the
+  // train textures and the opening of the prologue film load; the button turns on once they are in (or the film
+  // gives up), so the prologue starts at once. JourneyAudio already prepared the horn and the prologue sound for
+  // this URL; no other clip is made here (it would compete with the film for bandwidth, and release() in the start
+  // click would cut its unlock). The touch on 시작 is the gesture: startVisual() → prepare({gesture:true}) makes and
+  // unlocks all twelve inside that click. 다시 시연 and 처음부터 시연 are touches already and go straight to startVisual().
+  async awaitVisualStart() {
+    this.release();const serial=this.serial;this.mode='demo';this.resumePhase=null;this.model.clear();
+    this.navigation.reset();this.world.reset();this.prologue.reset();this.prologueSeen=false;
+    const button=byId('tap-start-button');button.disabled=true;
+    this.setPhase('visual-start');this.updateJourneyStatus(this.navigation.snapshot());
+    const film=this.world.motionPreference.matches?Promise.resolve():this.prologue.preload();
+    try{await this.world.prepare();}
+    catch{
+      if(serial!==this.serial)return;
+      this.showMessage('error','공간을 준비하지 못했어요','이미지 파일을 불러오지 못했어요. 연결을 확인한 뒤 다시 열어 주세요.','다시 열기',()=>this.awaitVisualStart());return;
+    }
+    await film;
+    if(serial!==this.serial||this.phase!=='visual-start')return;
+    button.disabled=false;button.focus({preventScroll:true});
   }
   async startVisual({restart=false,gesture=true}={}) {
     const previous=gazePhases.has(this.phase)||this.phase==='prologue'?this.phase:this.resumePhase;
@@ -242,8 +279,8 @@ class Experience {
   updateDemoNavigation(){
     const index=JOURNEY_ORDER.indexOf(this.navigation.carId);
     const ready=this.mode==='demo'&&this.demo?.active&&!this.demo.preparing&&index>=0;
-    byId('demo-prev').disabled=!ready||index===0;
-    byId('demo-next').disabled=!ready||index===JOURNEY_ORDER.length-1;
+    setFlag(byId('demo-prev'),'disabled',!ready||index===0);
+    setFlag(byId('demo-next'),'disabled',!ready||index===JOURNEY_ORDER.length-1);
   }
   async moveDemoCar(direction){
     if(this.mode!=='demo'||![-1,1].includes(direction))return;
@@ -372,8 +409,8 @@ class Experience {
     return true;
   }
   interact(sample){
-    const target=this.world.objects.pick(this.latest,this.world.camera);document.body.dataset.gazeTarget=target||'';
-    const hit=this.blink.observe(sample,target);document.body.dataset.blinkArmed=this.blink.armed||'';
+    const target=this.world.objects.pick(this.latest,this.world.camera);setData(document.body,'gazeTarget',target||'');
+    const hit=this.blink.observe(sample,target);setData(document.body,'blinkArmed',this.blink.armed||'');
     if(hit){document.body.dataset.blinkActivated=hit;this.world.objects.dissolve(hit);this.endTrackingAtFinale();}
   }
   endTrackingAtFinale(){
@@ -435,10 +472,11 @@ class Experience {
       const sample=this.demo.sample(this.phase,dt,this.navigation);
       this.latest={...sample,time:now};
       if(this.phase==='objects')this.interact(sample);else this.blink.reset();
-      byId('demo-blink').style.opacity=this.world.motionPreference.matches?0:this.demo.blinkAmount*.9;
-      document.body.dataset.demoTarget=this.demo.target?.id||'';document.body.dataset.demoStage=this.demo.stage;
+      const blink=String(this.world.motionPreference.matches?0:this.demo.blinkAmount*.9),veil=byId('demo-blink');
+      if(veil.style.opacity!==blink)veil.style.opacity=blink;
+      setData(document.body,'demoTarget',this.demo.target?.id||'');setData(document.body,'demoStage',this.demo.stage);
     }
-    if(this.phase==='finale'){byId('finale-controls').hidden=!this.world.finale.complete;return;}
+    if(this.phase==='finale'){setFlag(byId('finale-controls'),'hidden',!this.world.finale.complete);return;}
     if(['walking','aligning','objects'].includes(this.phase)&&this.navigation.carId==='07'&&this.world.objects.complete()){
       this.tracker.stop();this.navigation.invalidate();this.latest=null;this.blink.reset();this.gazeParticles.clear();this.model.clear();byId('demo-blink').style.opacity=0;
       this.setPhase('finale');this.world.startFinale();return;
@@ -471,12 +509,12 @@ class Experience {
       const state=this.navigation.step(dt,now,this.latest);
       this.world.walk(state,dt);
       this.updateJourneyStatus(state);
-      const canvas=byId('world');canvas.dataset.x=state.x.toFixed(3);canvas.dataset.z=state.z.toFixed(3);canvas.dataset.yaw=state.yaw.toFixed(3);
+      const canvas=byId('world');setData(canvas,'x',state.x.toFixed(3));setData(canvas,'z',state.z.toFixed(3));setData(canvas,'yaw',state.yaw.toFixed(3));
       // A blink accepted while still walking into 07 stopped the camera for the finale: the viewer stands and
       // watches the dissolve, so the pause notice ('눈을 다시 확인하면…') does not apply.
       const paused=!state.moving&&now-this.walkStarted>700&&!this.finaleDissolveStarted();
-      byId('pause-notice').hidden=!paused;
-      if(paused)byId('pause-copy').textContent=messages[this.latest?.reason]||'눈을 다시 확인하면 이어서 걸어요.';
+      setFlag(byId('pause-notice'),'hidden',!paused);
+      if(paused)setFlag(byId('pause-copy'),'textContent',messages[this.latest?.reason]||'눈을 다시 확인하면 이어서 걸어요.');
       if(state.arrived==='boarding')this.boardTrain();
       else if(state.arrived)this.arrive(state.arrived);
     }else if(this.phase==='boarding'){
@@ -527,12 +565,18 @@ class Experience {
     if(!document.hidden&&['calibrating','validating'].includes(this.phase)&&this.currentPoint)this.nextTarget();
   }
   resized() {
-    this.world.resize();
-    this.gazeParticles.resize();this.gazeParticles.clear();
-    if(innerWidth===this.viewport[0]&&innerHeight===this.viewport[1])return;
+    // A mobile browser toolbar showing or hiding changes only the height, by a strip. In the auto demo that is not
+    // a new screen: the observation keeps its horizontal field (TrainWorld.resize) and the gaze, dwell and blink
+    // go on. A rotation or a larger change frames the view again as before.
+    const [width,height]=this.viewport;
+    const toolbar=this.mode==='demo'&&innerWidth===width&&innerHeight!==height&&Math.abs(innerHeight-height)<=height*.2;
+    const changed=this.world.resize({keepHorizontal:toolbar&&['objects','aligning'].includes(this.phase)});
+    if(this.gazeParticles.resize()||changed&&!toolbar)this.gazeParticles.clear();
+    if(innerWidth===width&&innerHeight===height)return;
     this.viewport=[innerWidth,innerHeight];
     if(this.mode==='inspect'){this.visual.resizeView();return;}
     if(this.mode==='demo'){
+      if(toolbar)return;
       if(['objects','aligning'].includes(this.phase)){this.world.align(this.navigation.carId,true);this.world.alignProgress(1);}
       this.demo.resetFocus();this.blink.reset();this.latest=null;this.navigation.invalidate();byId('demo-blink').style.opacity=0;return;
     }

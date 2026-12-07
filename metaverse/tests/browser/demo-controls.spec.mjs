@@ -1,7 +1,8 @@
 import {test,expect} from '@playwright/test';
+import {openVisualDemo} from './support.mjs';
 
 test('demo controls reveal near the toolbar, hide after mouse use, and support keyboard focus',async({page})=>{
-  await page.goto('./?mode=visual');
+  await openVisualDemo(page);
   const controls=page.locator('.experience-controls');
   await expect(page.locator('body')).toHaveAttribute('data-mode','demo');
   await expect(page.locator('#world')).toHaveAttribute('data-assets','ready');
@@ -24,7 +25,7 @@ test('demo controls reveal near the toolbar, hide after mouse use, and support k
 test.describe('touch controls',()=>{
   test.use({hasTouch:true,viewport:{width:390,height:844}});
   test('can reveal controls by touch without hover',async({page})=>{
-    await page.goto('./?mode=visual');
+    await openVisualDemo(page);
     await expect(page.locator('body')).toHaveAttribute('data-mode','demo');
     await page.locator('#mobile-controls-toggle').tap();
     await expect(page.locator('.experience-controls')).toHaveCSS('opacity','1');
@@ -34,7 +35,7 @@ test.describe('touch controls',()=>{
 });
 
 test('fullscreen toggles the entire presentation and follows browser exit',async({page})=>{
-  await page.goto('./?mode=visual');
+  await openVisualDemo(page);
   const button=page.locator('#demo-fullscreen');
   await button.click();
   await expect.poll(()=>page.evaluate(()=>document.fullscreenElement===document.documentElement)).toBe(true);
@@ -53,7 +54,7 @@ test('fullscreen toggles the entire presentation and follows browser exit',async
 
 test('a rejected fullscreen request leaves playback controls usable',async({page})=>{
   await page.addInitScript(()=>{Element.prototype.requestFullscreen=()=>Promise.reject(new DOMException('Denied','NotAllowedError'));});
-  await page.goto('./?mode=visual');
+  await openVisualDemo(page);
   await page.locator('#demo-fullscreen').click();
   await expect(page.locator('#fullscreen-status')).toContainText('다시 시도');
   await expect(page.locator('#demo-fullscreen')).toBeEnabled();

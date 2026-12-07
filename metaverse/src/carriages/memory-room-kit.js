@@ -5,10 +5,14 @@ import { box, tube } from '../train-geometry.js';
 export const Z = TRAIN.centerZ, F = TRAIN.floorY;
 export const mat = (color, roughness = .7, metalness = 0) => new THREE.MeshStandardMaterial({color, roughness, metalness});
 export const random = seed => () => {seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296;};
+// Procedural textures lie on floors and walls seen at grazing angles (03 and 04 floors in the wide portrait view):
+// filter them anisotropically like the train textures. TrainWorld sets the device limit before any carriage is built.
+let textureAnisotropy = 1;
+export function setTextureAnisotropy(maximum) {textureAnisotropy = Math.max(1, Math.min(8, maximum || 1));}
 export function canvasTexture(width, height, draw) {
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
   draw(canvas.getContext('2d'), width, height);
-  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = textureAnisotropy;
   return texture;
 }
 export function wood(color = 0x926039) {
@@ -50,11 +54,19 @@ export function frame(parent, width, height, radius, material, thickness = .035)
   }
   return tube(parent, points, thickness, material, true);
 }
+// One shared unit sphere for every window rivet. Each rivet used to build its own 24×16 sphere (768 triangles for a
+// 1.4cm rivet, a few pixels wide); 12×8 looks the same at that size and keeps the instanced draw cheaper than before.
+let rivetGeometry = null;
 export function sideWindow(parent, x, side, width, height, metal) {
   const window = new THREE.Group(); window.position.set(x, 2.63, Z + side * 1.94); parent.add(window);
   frame(window, width + .13, height + .13, .21, metal, .055); frame(window, width, height, .19, mat(0x362c21), .027);
-  // Small rivets belong to the train frame, even in the transformed rooms.
-  for (let k = 0; k < 10; k++) for (const y of [-height / 2 - .065, height / 2 + .065]) ellipsoid(window, [-width / 2 + .15 + k * (width - .3) / 9, y, -side * .045], [.014, .014, .014], metal);
+  // Small rivets belong to the train frame, even in the transformed rooms. The twenty of a window are one instanced
+  // draw (one more in a shadow pass) instead of twenty: same places, size, material, shadows and raycast hits.
+  rivetGeometry ??= new THREE.SphereGeometry(1, 12, 8);
+  const rivets = new THREE.InstancedMesh(rivetGeometry, metal, 20), place = new THREE.Matrix4(), size = new THREE.Vector3(.014, .014, .014), turn = new THREE.Quaternion();
+  let index = 0;
+  for (let k = 0; k < 10; k++) for (const y of [-height / 2 - .065, height / 2 + .065]) rivets.setMatrixAt(index++, place.compose(new THREE.Vector3(-width / 2 + .15 + k * (width - .3) / 9, y, -side * .045), turn, size));
+  rivets.computeBoundingSphere(); rivets.computeBoundingBox(); rivets.name = 'window-rivets'; window.add(rivets);
   return window;
 }
 export function ribs(parent, metal, xs = [-1, -4, -7, -10, -13.8]) {
@@ -172,4 +184,27 @@ export function sunlitRoom(parent, targets, color=0xffe5be) {
     mesh.castShadow=true;mesh.receiveShadow=true;
   });
   return sun;
+}
+// A soft dark blob on the floor under a target, for rooms without a shadow-casting light. Pass it as one of the
+// target's followers: it then fades and returns with the target and is never picked, glowed or framed.
+// MemoryObjects clones its material for the dissolve shader, so the strength lives in the texture.
+let contactTexture=null;
+export function contactShadow(parent, spec, floorY, {spread = 1.2} = {}) {
+  contactTexture ??= (() => {
+    const texture = canvasTexture(128, 128, (ctx, w, h) => {
+      const gradient = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      gradient.addColorStop(0, 'rgba(0,0,0,.55)'); gradient.addColorStop(.5, 'rgba(0,0,0,.3)'); gradient.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h);
+    });
+    texture.colorSpace = THREE.NoColorSpace; return texture;
+  })();
+  spec.group.position.set(...spec.position); spec.group.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(spec.group), center = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
+  const geometry = new THREE.PlaneGeometry(1, 1); geometry.rotateX(-Math.PI / 2);
+  const material = new THREE.MeshStandardMaterial({color: 0x000000, map: contactTexture, transparent: true, opacity: 1, depthWrite: false,
+    roughness: 1, metalness: 0, envMapIntensity: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
+  const blob = new THREE.Mesh(geometry, material); blob.name = `${spec.id}-contact-shadow`;
+  blob.position.set(center.x, floorY + .004, center.z); blob.scale.set(size.x * spread, 1, size.z * spread);
+  blob.castShadow = false; blob.receiveShadow = false; blob.userData.contactShadow = true; parent.add(blob);
+  return blob;
 }

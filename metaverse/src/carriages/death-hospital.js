@@ -2,6 +2,7 @@ import * as THREE from '../../vendor/three/three.module.js';
 import {buildBlackLeopard} from './black-leopard.js';
 import {TRAIN} from '../config.js';
 import {box, boxes, tube} from '../train-geometry.js';
+import {contactShadow} from './memory-room-kit.js';
 
 const mat = (color, roughness = .55, metalness = 0) => new THREE.MeshStandardMaterial({color, roughness, metalness});
 function oval(group, position, scale, material) {
@@ -126,5 +127,7 @@ export function buildDeathHospitalCarriage() {
     // Aim at the ivory tube, not the empty middle of the horizontal ring.
     {id:'06-halo',group:halo,position:[-9.25,3.04,z+.65],aim:[-9.25+.43*Math.cos(.28),3.04+.43*Math.sin(.28),z+.65]},
   ];
+  // No light here casts shadows: a contact blob keeps the leopard on the floor and fades with it.
+  targets[0].followers=[contactShadow(group,targets[0],floor)];
   return {group,targets};
 }

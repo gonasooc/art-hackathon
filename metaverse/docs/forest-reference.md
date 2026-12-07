@@ -25,7 +25,7 @@
 - 원본 SHA-256: `44534d4de0472e5488978298a452455f07173376d48756f3c620c67a3fb30b42`
 - 객차·바위섬·메인 소멸 대상의 버텍스·인덱스는 유지한다. 반복 배치된 먼 소나무만 `optimize-forest-landscape.mjs`가 원본 메시 기반 저해상도 인덱스로 바꾼다. 총 1,758만 삼각형의 대부분이 이 소나무였으므로 실시간 렌더링을 위한 보정이다.
 
-현재 모바일 배포본은 `metaverse/`에서 `python3 scripts/prepare-mobile-forest.py`와 `npm run build`로 재생성한다. 스크립트는 git 이력 `77431e1:metaverse/assets/models/forest.glb`에서 입력을 읽고 cwebp Q82로 표면 세 장을 1024² WebP로 변환하며 법선을 정규화 Int8로 저장한다. 위치·인덱스·UV는 유지한다.
+현재 모바일 배포본은 `metaverse/`에서 `python3 scripts/prepare-mobile-forest.py`와 `npm run build`로 재생성한다. 스크립트는 git 이력 `77431e1:metaverse/assets/models/forest.glb`에서 입력을 읽고 cwebp 1.6.0 Q82로 표면 세 장을 1024² WebP로 변환하며 법선을 정규화 Int8로 저장한다. 위치·인덱스·UV는 유지한다. 배포본 SHA-256은 `9e9def9e9ed4332d4b1d03bf0ad6f9aac5ff74f0bb2b9f537fd9237c48d56d85`다. 바이트까지 재현하려면 PATH의 `cwebp -version`이 1.6.0인지 확인한다. 1.3.2로는 같은 설정에서 12,337,344 B가 나왔다.
 
 이전 2048px 웹 입력 사본의 준비 절차는 다음과 같다.
 

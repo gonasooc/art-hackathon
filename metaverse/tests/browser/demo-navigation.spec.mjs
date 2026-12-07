@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {openVisualDemo} from './support.mjs';
 import {readFile} from 'node:fs/promises';
 
 test('demo changes rooms, resets interrupted effects, preserves pause and respects boundaries',async({page})=>{
@@ -11,7 +12,7 @@ test('demo changes rooms, resets interrupted effects, preserves pause and respec
   });
   const source=await readFile(new URL('../../src/visual-inspector.js',import.meta.url),'utf8');
   await page.route('**/src/visual-inspector.js',route=>route.fulfill({contentType:'text/javascript',body:source.replace('constructor(world){','constructor(world){window.__demoWorld=world;')}));
-  await page.goto('./?mode=visual');
+  await openVisualDemo(page);
   const prev=page.locator('#demo-prev'),next=page.locator('#demo-next'),pause=page.locator('#demo-pause');
   await expect(prev).toBeDisabled();await expect(next).toBeDisabled();
   await expect(page.locator('body')).toHaveAttribute('data-carriage','00',{timeout:30000});

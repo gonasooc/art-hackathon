@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
-import {simulatedEyes,startAndWalk,observeCarLoads,afterCarLoads} from './support.mjs';
+import {simulatedEyes,startAndWalk,observeCarLoads,afterCarLoads,openVisualDemo} from './support.mjs';
 
 // Lifecycle of the eye experience: a camera that ends at any point, a camera start the browser aborts,
 // the last incense dissolving while the tab is hidden, a page restored from the back/forward cache,
@@ -401,15 +401,17 @@ test('pageshow before visibilitychange also reloads without errors; a normal pag
 test('an automatic demo restored from the back/forward cache starts again from its URL',async({page})=>{
  test.setTimeout(60000);const errors=collectErrors(page);
  await fastModules(page);await page.addInitScript(pageHelpers);
- await page.goto('./?mode=visual');await expect(body(page)).toHaveAttribute('data-phase','walking',{timeout:30000});
+ await openVisualDemo(page);await expect(body(page)).toHaveAttribute('data-phase','walking',{timeout:30000});
  await expect.poll(async()=>Number(await page.locator('#world').getAttribute('data-z'))).toBeGreaterThan(.3);
  await page.evaluate(()=>{window.__marker=true;window.__leaveForCache();});
  const loaded=page.waitForEvent('load',{timeout:15000});
  await page.evaluate(()=>{window.__showPage();window.__visibilityChange();window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));});
  await loaded;await expect.poll(()=>page.evaluate(()=>window.__marker)).toBeUndefined();
+ // Reloaded from its URL: back on the start screen, which waits for a new 시작 touch (the old gesture is gone).
  await expect(body(page)).toHaveAttribute('data-mode','demo');
  await expect(body(page)).toHaveAttribute('data-journey-stage','platform');
- expect(['prologue','walking']).toContain(await body(page).getAttribute('data-phase'));
+ await expect(body(page)).toHaveAttribute('data-phase','visual-start');
+ await expect(page.locator('#tap-start-button')).toBeEnabled({timeout:30000});
  expect(errors).toEqual([]);
 });
 

@@ -25,8 +25,12 @@ export class GazeParticles {
     this.clear();
   }
 
+  // Rebuilds the backing canvas only when the device pixel ratio changed (a window or toolbar resize keeps it).
+  // Returns whether it did.
   resize() {
     const scale = Math.min(globalThis.devicePixelRatio || 1, 2);
+    if (scale === this.scale) return false;
+    this.scale = scale;
     this.canvas.width = Math.round(SIZE * scale);
     this.canvas.height = Math.round(SIZE * scale);
     this.context.setTransform(scale, 0, 0, scale, 0, 0);
@@ -34,6 +38,7 @@ export class GazeParticles {
     this.halo.addColorStop(0, 'rgba(226, 204, 151, .16)');
     this.halo.addColorStop(.35, 'rgba(210, 175, 116, .07)');
     this.halo.addColorStop(1, 'rgba(210, 175, 116, 0)');
+    return true;
   }
 
   clear() {
@@ -62,19 +67,21 @@ export class GazeParticles {
     if (fresh) {
       const x = clamp(sample.x, 0, 1), y = clamp(sample.y, 0, 1);
       // Do not ease or add orbital offsets to this coordinate: this is a tracking test.
-      this.canvas.style.transform = `translate3d(${x * innerWidth - CENTER}px, ${y * innerHeight - CENTER}px, 0)`;
-      this.canvas.dataset.x = String(x);
-      this.canvas.dataset.y = String(y);
-      this.canvas.dataset.tracking = 'live';
-      this.canvas.hidden = false;
+      // Written only when changed: an unchanged write still costs a DOM mutation every frame.
+      const transform = `translate3d(${x * innerWidth - CENTER}px, ${y * innerHeight - CENTER}px, 0)`, data = this.canvas.dataset;
+      if (this.transform !== transform) { this.transform = transform; this.canvas.style.transform = transform; }
+      if (data.x !== String(x)) data.x = String(x);
+      if (data.y !== String(y)) data.y = String(y);
+      if (data.tracking !== 'live') data.tracking = 'live';
+      if (this.canvas.hidden) this.canvas.hidden = false;
       this.hasPoint = true;
       this.lostAt = null;
       this.decorationTime = reducedMotion ? 0 : now / 1000;
     } else {
-      delete this.canvas.dataset.x;
-      delete this.canvas.dataset.y;
+      if ('x' in this.canvas.dataset) delete this.canvas.dataset.x;
+      if ('y' in this.canvas.dataset) delete this.canvas.dataset.y;
       if (!this.hasPoint || reducedMotion) { this.clear(); return; }
-      this.canvas.dataset.tracking = 'lost';
+      if (this.canvas.dataset.tracking !== 'lost') this.canvas.dataset.tracking = 'lost';
       this.lostAt ??= now;
       alpha = 1 - (now - this.lostAt) / FADE_MS;
       if (alpha <= 0) { this.clear(); return; }

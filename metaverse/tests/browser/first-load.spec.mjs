@@ -1,9 +1,10 @@
 import {test,expect} from '@playwright/test';
 import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
 import {simulatedEyes} from './support.mjs';
+import {watchVisualEntry} from './mobile-demo-support.mjs';
 
 // What the first screen asks for before any button is pressed, and when the deferred files arrive instead:
-// the horn alone with the first screen and the other eleven journey sounds on entry (eye start, demo start,
+// the horn alone with the first screen and the four immediately needed sounds on entry and other rooms ahead of use (eye start, demo start,
 // inspection), the two 07 stills from 06/07,
 // and the forest-only three.js addons with the forest GLB.
 
@@ -168,11 +169,14 @@ test('a horn whose first-screen request failed is loaded once more on entry and 
  expect(requests).toBe(2);
 });
 
-// Every entry creates the twelve clips: the two buttons, and inspection or the demo opened by URL.
+// Entry creates twelve elements and requests the five early sounds. QR entry requires its start gesture.
 for(const [name,enter] of [
  ['the eye start',async page=>{await simulatedEyes(page);await settleFirstScreen(page);await page.getByRole('button',{name:'시선으로 시작'}).click();}],
  ['the demo button',async page=>{await settleFirstScreen(page);await page.locator('#visual-start').click();}],
- ['?mode=visual without input',async page=>{await page.goto('./?mode=visual');}],
+ ['?mode=visual',async page=>{
+  const entry=await watchVisualEntry(page);await page.goto('./?mode=visual');
+  const {point}=await entry.ready;await page.mouse.click(...point);
+ }],
  ['?mode=inspect without input',async page=>{await page.goto('./?mode=inspect&car=02');}],
 ]){
  test(`the journey sounds are requested on entry: ${name}`,async({page})=>{
@@ -180,20 +184,28 @@ for(const [name,enter] of [
   await page.addInitScript(()=>{const Original=window.Audio;window.__clips=[];window.Audio=function(...args){const audio=new Original(...args);window.__clips.push(audio);return audio;};});
   await enter(page);
   await expect.poll(()=>page.evaluate(()=>window.__clips.length)).toBe(12);
-  await expect.poll(()=>requested(paths,AUDIO).length,{timeout:20000}).toBe(12);
+  const early=AUDIO.filter(file=>['prologue.mp3','train-horn.mp3','carriage-door.mp3','hospital.mp3','footsteps.mp3'].includes(file.split('/').at(-1)));
+  await expect.poll(()=>requested(paths,AUDIO),{timeout:20000}).toEqual(early);
  });
 }
 
 // The button click is the gesture: the muted play → pause unlock runs in it, so no clip is left muted or playing.
-test('the demo button unlocks the sounds in its own click; a URL entry waits for the next input',async({page})=>{
+test('the demo button unlocks the sounds in its own click; a URL entry waits for its 시작 touch',async({page})=>{
  await page.addInitScript(()=>{
   const Original=window.Audio;window.__clips=[];window.__mutedPlays=0;
   window.Audio=function(...args){const audio=new Original(...args);const play=audio.play.bind(audio);audio.play=()=>{if(audio.muted)window.__mutedPlays++;return play();};window.__clips.push(audio);return audio;};
  });
  await settleFirstScreen(page);await page.locator('#visual-start').click();
  await expect.poll(()=>page.evaluate(()=>window.__mutedPlays)).toBeGreaterThanOrEqual(11);
- await page.goto('./?mode=visual');await expect.poll(()=>page.evaluate(()=>window.__clips.length)).toBe(12);
- await page.waitForTimeout(500);expect(await page.evaluate(()=>window.__mutedPlays)).toBe(0);
- await page.locator('#demo-pause').focus();await page.keyboard.press('Shift');
+ // Opened by URL: half a second of the ready, untouched start screen holds only the horn and the prologue sound,
+ // nothing has played (muted or not), nothing moved and the film waits.
+ const entry=await watchVisualEntry(page);await page.goto('./?mode=visual');
+ const start=await entry.ready;
+ expect(start).toMatchObject({muted:0,audible:0,clips:['prologue.mp3','train-horn.mp3'],z:0,filmPaused:true,stage:'idle'});
+ // The touch is the gesture: it creates and unlocks the twelve clips and the prologue starts with its sound.
+ await page.mouse.click(...start.point);
+ await expect.poll(()=>page.evaluate(()=>window.__clips.length)).toBe(12);
  await expect.poll(()=>page.evaluate(()=>window.__mutedPlays)).toBeGreaterThanOrEqual(11);
+ await expect(page.locator('body')).toHaveAttribute('data-phase','prologue');
+ await expect.poll(()=>page.evaluate(()=>window.__clips.some(a=>a.src.endsWith('/prologue.mp3')&&!a.muted&&!a.paused&&a.currentTime>0)),{timeout:20000}).toBe(true);
 });

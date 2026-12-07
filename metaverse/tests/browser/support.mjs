@@ -8,6 +8,15 @@ function replaceOnce(source, pattern, replacement) {
   return result;
 }
 
+// The auto demo opened by URL (the exhibition QR) waits on its start screen: the 시작 touch starts it, and with it the
+// sounds. Waits for the button to turn on (train textures and the film's opening loaded) and presses it.
+export async function openVisualDemo(page, url = './?mode=visual') {
+  await page.goto(url);
+  const start = page.locator('#tap-start-button');
+  await expect(start).toBeEnabled({timeout: 60000});
+  await start.click();
+}
+
 export async function simulatedEyes(page,{wrongValidation=false,speed=9,validationOutlier='none',fullPrologue=false}={}) {
   if (!fullPrologue) await page.route('**/src/prologue.js', async route => {
     const source = await readFile(new URL('../../src/prologue.js', import.meta.url), 'utf8');
