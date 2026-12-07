@@ -22,6 +22,8 @@ test('every pinned asset exists and matches the deployment manifest',async()=>{
 test('every sound the journey uses has a nonempty entry in the deployment manifest', async () => {
   const manifest = JSON.parse(await readFile(new URL('assets/manifest.json', root), 'utf8'));
   const files = Object.values(AUDIO_FILES);
+  assert.deepEqual(Object.keys(manifest.files).filter(file=>file.startsWith('assets/audio/')).sort(),files.map(name=>'assets/audio/'+name).sort());
+  assert.ok(files.every(file=>!file.endsWith('.wav')));
   assert.equal(files.length, 12);assert.equal(new Set(files).size, 12);
   for (const file of files) {
     const url = new URL(audioURL(file));

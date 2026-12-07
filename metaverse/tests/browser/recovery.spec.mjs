@@ -61,7 +61,7 @@ test('a resize while the forest loads asks to calibrate again and the walk does 
 
 async function failFirstMembrane(page,failures=1){
  const state={requests:0};
- await page.route('**/assets/train/membrane.png',route=>++state.requests<=failures?route.abort('internetdisconnected'):route.continue());
+ await page.route('**/assets/train/membrane.webp',route=>++state.requests<=failures?route.abort('internetdisconnected'):route.continue());
  return state;
 }
 
@@ -94,11 +94,11 @@ test('the eye experience starts again after the train texture failed',async({pag
 test('a retry after one texture failed waits for the texture still downloading instead of loading it again',async({page})=>{
  await page.addInitScript(()=>{
   window.__groundLoads=0;const src=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');
-  Object.defineProperty(HTMLImageElement.prototype,'src',{...src,set(value){if(String(value).endsWith('/assets/train/ground.png'))window.__groundLoads++;src.set.call(this,value);}});
+  Object.defineProperty(HTMLImageElement.prototype,'src',{...src,set(value){if(String(value).endsWith('/assets/train/ground.webp'))window.__groundLoads++;src.set.call(this,value);}});
  });
  let releaseGround;const gate=new Promise(resolve=>releaseGround=resolve);
  const membrane=await failFirstMembrane(page);
- await page.route('**/assets/train/ground.png',async route=>{await gate;await route.continue();});
+ await page.route('**/assets/train/ground.webp',async route=>{await gate;await route.continue();});
  await page.goto('./?mode=inspect&car=02',{waitUntil:'domcontentloaded'});
  await expect(body(page)).toHaveAttribute('data-phase','error');await expect(page.locator('#message-action')).toHaveText('다시 열기');
  await page.locator('#message-action').click();

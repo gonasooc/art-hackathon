@@ -22,10 +22,10 @@ for (const [source,destination] of copies) {
     await writeFile(path.join(root,destination),contents);
   }else await copyFile(path.join(root,source),path.join(root,destination));
 }
-const assets=['assets/models/forest.glb','assets/models/face_landmarker.task','assets/films/resonance.mp4','assets/films/afterimage.mp4','assets/films/ready.mp4','assets/films/planet-womb.mp4','assets/films/planet-womb.jpg','assets/films/incense-ending.mp4','assets/films/incense-ending-first.png','assets/films/incense-ending-last.png','assets/train/membrane.png','assets/train/ground.png'];
+const assets=['assets/models/forest.glb','assets/models/face_landmarker.task','assets/films/resonance.mp4','assets/films/afterimage.mp4','assets/films/ready.mp4','assets/films/planet-womb.mp4','assets/films/planet-womb.jpg','assets/films/incense-ending.mp4','assets/films/incense-ending-first.png','assets/films/incense-ending-last.png','assets/train/membrane.webp','assets/train/ground.webp'];
 const audioFiles = [
-  'prologue.mp3', 'train-horn.mp3', 'carriage-door.wav', 'hospital.mp3', 'death-hospital.mp3', 'home.wav',
-  'playground.wav', 'playground-second.mp3', 'cafe.wav', 'forest.wav', 'incense.wav', 'footsteps.wav',
+  'prologue.mp3', 'train-horn.mp3', 'carriage-door.mp3', 'hospital.mp3', 'death-hospital.mp3', 'home.m4a',
+  'playground.mp3', 'playground-second.mp3', 'cafe.mp3', 'forest.mp3', 'incense.mp3', 'footsteps.mp3',
 ];
 assets.push(...audioFiles.map(name => `assets/audio/${name}`));
 const manifest={three:'0.187.0',mediapipe:'1.2.2',files:{}};

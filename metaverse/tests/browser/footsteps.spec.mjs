@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test';
 test.beforeEach(async({page})=>{
  await page.addInitScript(()=>{
   const OriginalAudio=window.Audio;
-  window.Audio=function(...args){const audio=new OriginalAudio(...args);if(String(args[0]).endsWith('/footsteps.wav'))window.__footsteps=audio;return audio;};
+  window.Audio=function(...args){const audio=new OriginalAudio(...args);if(String(args[0]).endsWith('/footsteps.mp3'))window.__footsteps=audio;return audio;};
  });
 });
 const audible=page=>page.evaluate(()=>!window.__footsteps.paused&&window.__footsteps.volume>0);

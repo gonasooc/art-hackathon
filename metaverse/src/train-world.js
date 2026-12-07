@@ -61,9 +61,9 @@ export class TrainWorld {
       texture.repeat.set(...repeat);texture.anisotropy=Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
       return texture;
     };
-    this.membraneTexture=loadTexture('membrane.png',[4,2]);
+    this.membraneTexture=loadTexture('membrane.webp',[4,2]);
     this.membraneTexture.wrapS=this.membraneTexture.wrapT=THREE.MirroredRepeatWrapping;
-    this.groundTexture=loadTexture('ground.png',[1,1]);
+    this.groundTexture=loadTexture('ground.webp',[1,1]);
     this.groundTexture.wrapS=this.groundTexture.wrapT=THREE.MirroredRepeatWrapping;
     this.interiorTexture=this.membraneTexture.clone();this.interiorTexture.repeat.set(2.8,1.2);
     const existing=new Set(this.scene.children);

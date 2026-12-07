@@ -8,7 +8,7 @@ import {simulatedEyes} from './support.mjs';
 // and the forest-only three.js addons with the forest GLB.
 
 const root=new URL('../../',import.meta.url);
-const AUDIO=['prologue.mp3','train-horn.mp3','carriage-door.wav','hospital.mp3','death-hospital.mp3','home.wav','playground.wav','playground-second.mp3','cafe.wav','forest.wav','incense.wav','footsteps.wav'].map(file=>`assets/audio/${file}`);
+const AUDIO=['prologue.mp3','train-horn.mp3','carriage-door.mp3','hospital.mp3','death-hospital.mp3','home.m4a','playground.mp3','playground-second.mp3','cafe.mp3','forest.mp3','incense.mp3','footsteps.mp3'].map(file=>`assets/audio/${file}`);
 const STILLS=['assets/films/incense-ending-first.png','assets/films/incense-ending-last.png'];
 const ADDONS=['vendor/three/addons/loaders/GLTFLoader.js','vendor/three/addons/utils/BufferGeometryUtils.js','vendor/three/addons/utils/SkeletonUtils.js'];
 const BASE='/art-hackathon/metaverse/';

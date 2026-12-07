@@ -3,7 +3,7 @@ export const FOOTSTEP_VOLUME=.18;
 export const HORN_LEAD_SECONDS=.8;
 
 // Every sound the journey uses. prepare() creates the clips on entry; the horn alone is prepared with the page (below).
-export const AUDIO_FILES=Object.freeze({prologue:'prologue.mp3',horn:'train-horn.mp3',door:'carriage-door.wav',hospital:'hospital.mp3',deathHospital:'death-hospital.mp3',home:'home.wav',playground:'playground.wav',playgroundSecond:'playground-second.mp3',cafe:'cafe.wav',forest:'forest.wav',incense:'incense.wav',footsteps:'footsteps.wav'});
+export const AUDIO_FILES=Object.freeze({prologue:'prologue.mp3',horn:'train-horn.mp3',door:'carriage-door.mp3',hospital:'hospital.mp3',deathHospital:'death-hospital.mp3',home:'home.m4a',playground:'playground.mp3',playgroundSecond:'playground-second.mp3',cafe:'cafe.mp3',forest:'forest.mp3',incense:'incense.mp3',footsteps:'footsteps.mp3'});
 export const audioURL=file=>new URL(`../assets/audio/${file}`,import.meta.url).href;
 
 // Keep media playback tied to the experience clock and its pause controls.

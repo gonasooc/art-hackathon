@@ -39,8 +39,8 @@
       "sha256": "f5bd25147ac89d506074293ce2675969b10e827180db95a0d9689c2ed80764ab"
     },
     "assets/models/forest.glb": {
-      "bytes": 21276696,
-      "sha256": "c934f799b6e65154033b124065cc6f0b3efe110c6b1bc9e086f37220bebe0861"
+      "bytes": 12333316,
+      "sha256": "9e9def9e9ed4332d4b1d03bf0ad6f9aac5ff74f0bb2b9f537fd9237c48d56d85"
     },
     "assets/models/face_landmarker.task": {
       "bytes": 3758596,
@@ -78,13 +78,13 @@
       "bytes": 224679,
       "sha256": "f5d4726f90ad69f13c2113ba5d8fd787969f570dab1b9dbe585f261ba173d225"
     },
-    "assets/train/membrane.png": {
-      "bytes": 2399175,
-      "sha256": "cedfd0a626b20e746fa63a0ca540235c399ae026e94e8ed0e715d12add64d952"
+    "assets/train/membrane.webp": {
+      "bytes": 220352,
+      "sha256": "18904225195109de115041b6d135cbbb42ce6b4a03400005c54365a0375ccd44"
     },
-    "assets/train/ground.png": {
-      "bytes": 3097247,
-      "sha256": "ae795b96cd889b41c4ffec011290c4dc117f76b72c5f73fae8b2fad4547e8094"
+    "assets/train/ground.webp": {
+      "bytes": 399286,
+      "sha256": "6991aaa18cf88af079a18ec8572c11852fabe558c275c1f360e6a72cf300a446"
     },
     "assets/audio/prologue.mp3": {
       "bytes": 159712,
@@ -94,9 +94,9 @@
       "bytes": 364384,
       "sha256": "e9675b87a2ad0b98a6135a6f4c176f7c7b3bf80e78e1659243fddeb5e2a141d7"
     },
-    "assets/audio/carriage-door.wav": {
-      "bytes": 1903118,
-      "sha256": "d6298f7eb39e2a4dccf0d6796a58955a7fcdd705750701a52f705939cfc47817"
+    "assets/audio/carriage-door.mp3": {
+      "bytes": 158358,
+      "sha256": "f169e7f6b52afe77bcbf65ed6ab53819dc4a1173be1cc216477bac1ffba5ce84"
     },
     "assets/audio/hospital.mp3": {
       "bytes": 231904,
@@ -106,33 +106,33 @@
       "bytes": 320320,
       "sha256": "40002a602524fd3115d79d4140a1f8d659519f350d518b48ea0f3fa653b65151"
     },
-    "assets/audio/home.wav": {
-      "bytes": 2701838,
-      "sha256": "a28d766b420493f1e98308694fc037f60e8847f6a0d31a8e21987b1271306541"
+    "assets/audio/home.m4a": {
+      "bytes": 227587,
+      "sha256": "df0da5d919ed77572dde450230efdc88609908513a7a2893b6986481deff07da"
     },
-    "assets/audio/playground.wav": {
-      "bytes": 1185456,
-      "sha256": "9169febeea46bda87f71df12175d01d08a4991e5643a941acae5df898aa6aa03"
+    "assets/audio/playground.mp3": {
+      "bytes": 66819,
+      "sha256": "d1445ea9bbf0a429104ed034e571d1ba31ff42d3d542e426a070b1f5f80b818b"
     },
     "assets/audio/playground-second.mp3": {
       "bytes": 184960,
       "sha256": "f41e8199a7c9d20f7d7f8eb8bb76a634866a8bd8d02de128b47a8b8426733f8f"
     },
-    "assets/audio/cafe.wav": {
-      "bytes": 1926158,
-      "sha256": "c4c951b0f05b2a413d4d1970aa79498acd020faf2945e2b1f59be4d7bb85baa1"
+    "assets/audio/cafe.mp3": {
+      "bytes": 160278,
+      "sha256": "d18e360bf8f7b584d751201508464a9c2be20e7fc242981a9b319e82b89caf65"
     },
-    "assets/audio/forest.wav": {
-      "bytes": 2409998,
-      "sha256": "c902506f2c33df24d4259047177cc7f12dd1036e361007227df691552b83f2e1"
+    "assets/audio/forest.mp3": {
+      "bytes": 200598,
+      "sha256": "e85d5424fec20f0d34c8e6188ee4b1500804da3012e5183aa0f3e5de7c43aa72"
     },
-    "assets/audio/incense.wav": {
-      "bytes": 2317838,
-      "sha256": "5536b9d7ea40198933c4502817e5d5608659b12aad188c918f9fa5da05b50139"
+    "assets/audio/incense.mp3": {
+      "bytes": 192918,
+      "sha256": "449add44b1a1a851c2902a011d96f94ec4d98357370992560b578c21219ce23b"
     },
-    "assets/audio/footsteps.wav": {
-      "bytes": 3953220,
-      "sha256": "197c4829cf046681cdbd99b6f408f8cc19518c0c9c43393c619a8df4295a6d76"
+    "assets/audio/footsteps.mp3": {
+      "bytes": 220035,
+      "sha256": "cd388f905926ef2f8d0980457dd8606d323e707a1484259113e61337b402b29b"
     }
   }
 }
