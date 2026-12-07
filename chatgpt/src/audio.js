@@ -81,8 +81,13 @@ const MASTER_LEVEL = 0.72;
 const LOOKAHEAD = 0.115;
 
 export class Soundtrack {
-  constructor() {
+  // `clock` returns the visual playback time in seconds, or null when the
+  // screen is not playing. It lets sound rejoin the picture after the context
+  // starts late or is interrupted and resumed by the browser or device.
+  constructor({ clock = null } = {}) {
     this._Context = globalThis.AudioContext || globalThis.webkitAudioContext || null;
+    this._clock = typeof clock === 'function' ? clock : null;
+    this._wanted = false;
     this._context = null;
     this._master = null;
     this._unlockPromise = null;
@@ -118,6 +123,8 @@ export class Soundtrack {
         this._master = this._context.createGain();
         this._master.gain.value = this._muted ? 0 : MASTER_LEVEL;
         this._master.connect(this._context.destination);
+        const context = this._context;
+        context.onstatechange = () => this._contextChanged(context);
       }
       if (this._context.state !== 'running') {
         let timeout;
@@ -141,6 +148,9 @@ export class Soundtrack {
   start(offsetSeconds = 0) {
     this._halt();
     this._offset = clampTime(offsetSeconds);
+    // Playback is wanted even if the context is not running yet: it joins
+    // later through _contextChanged().
+    this._wanted = Boolean(this._context) && this._offset < AUDIO_DURATION;
     if (!this._context || this._context.state !== 'running' || this._offset >= AUDIO_DURATION) return false;
     this._running = true;
     this._firstStart = this._context.currentTime + 0.016;
@@ -157,6 +167,7 @@ export class Soundtrack {
   pause() {
     if (this._running) this._offset = this._position();
     this._halt();
+    this._wanted = false;
     return this._offset;
   }
 
@@ -164,11 +175,13 @@ export class Soundtrack {
     return this.start(offsetSeconds);
   }
 
-  // Seeking while paused changes the cursor without starting sound.
+  // Seeking while paused changes the cursor without starting sound. Seeking
+  // while sound waits for its context keeps waiting from the new position.
   seek(offsetSeconds) {
     const wasRunning = this._running;
     this._halt();
     this._offset = clampTime(offsetSeconds);
+    if (this._offset >= AUDIO_DURATION) this._wanted = false;
     return wasRunning ? this.start(this._offset) : false;
   }
 
@@ -187,6 +200,7 @@ export class Soundtrack {
 
   stop() {
     this._halt();
+    this._wanted = false;
     this._offset = 0;
   }
 
@@ -200,6 +214,24 @@ export class Soundtrack {
       duration: AUDIO_DURATION,
       activeVoices: this._voices.size,
     };
+  }
+
+  _contextChanged(context) {
+    if (context !== this._context) return;
+    if (context.state !== 'running') {
+      // A suspended or interrupted context freezes currentTime while the
+      // screen continues. Drop queued voices; keep playback wanted.
+      if (this._running) {
+        this._offset = this._position();
+        this._halt();
+      }
+      return;
+    }
+    // A normal start also reports 'running': ignore it while scheduling.
+    if (!this._wanted || this._running) return;
+    const visual = this._clock ? this._clock() : this._offset;
+    if (visual === null || visual === undefined || !Number.isFinite(Number(visual))) return;
+    this.start(Number(visual));
   }
 
   _position() {
@@ -224,6 +256,7 @@ export class Soundtrack {
     const position = this._position();
     if (position >= AUDIO_DURATION) {
       this._halt();
+      this._wanted = false;
       this._offset = AUDIO_DURATION;
       return;
     }

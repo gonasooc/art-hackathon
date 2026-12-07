@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, access } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { readFile, access, cp, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { scenes, sceneAt, DURATION, progressAt } from '../src/timeline.js';
@@ -57,12 +59,23 @@ test('real code excerpts and portfolio image are byte-faithful to the selected o
   assert.match(portfolio.provenance, /수정 이력은 사용하지/);
 });
 
-test('standalone deliverable embeds its code, styles and art without a server', async () => {
+test('standalone deliverable matches a clean build and embeds its code, styles and art without a server', async t => {
+  const clean = await mkdtemp(path.join(tmpdir(), 'ddalkkak-build-'));
+  t.after(() => rm(clean, { recursive: true, force: true }));
+  await cp(root, clean, {
+    recursive: true,
+    filter: file => !['dist', 'docs', 'tests', 'node_modules', '.cache', '.git'].includes(path.relative(root, file).split(path.sep)[0]),
+  });
+  execFileSync(process.execPath, ['scripts/build-standalone.mjs'], { cwd: clean });
+  const expected = await readFile(path.join(clean, 'dist/딸깍.html'), 'utf8');
   const html = await readFile(path.join(root, 'dist/딸깍.html'), 'utf8');
+  assert.ok(html === expected, 'dist/딸깍.html is stale. Run npm run build in chatgpt/.');
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc=|<link\b[^>]*rel="stylesheet"|['"]\.?\/public\/assets\//);
   assert.match(html, /data:image\/png;base64,/);
   assert.match(html, /data:image\/svg\+xml;base64,/);
-  assert.match(html, /<script type="module">/);
+  const script = html.match(/<script type="module">([\s\S]*?)<\/script>/);
+  assert.ok(script, 'the inline module is present');
+  execFileSync(process.execPath, ['--input-type=module', '--check'], { input: script[1] });
   assert.doesNotMatch(html, /^import .+ from /m);
 });
 
@@ -73,4 +86,31 @@ test('the viewer enters through a familiar chat composer without exhibition tool
   assert.match(html, /id="conversation"/);
   assert.match(html, /id="chat-stop-button"/);
   assert.doesNotMatch(html, /id="(?:chapters-button|about-button)"|<footer class="chat-footer"/);
+});
+
+test('every element the application looks up by id exists in index.html', async () => {
+  const html = await readFile(path.join(root, 'index.html'), 'utf8');
+  const app = await readFile(path.join(root, 'src/app.js'), 'utf8');
+  const ids = [...new Set([...app.matchAll(/\$\('#([\w-]+)'\)/g)].map(match => match[1]))];
+  assert.ok(ids.length > 20);
+  const missing = ids.filter(id => !new RegExp(`\\bid="${id}"`).test(html));
+  assert.deepEqual(missing, []);
+});
+
+test('the paused full-screen controls are native buttons with accessible names inside the player', async () => {
+  const html = await readFile(path.join(root, 'index.html'), 'utf8');
+  const player = html.match(/<section id="player"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(player, 'the player section exists');
+  const transport = player.match(/<div class="transport">([\s\S]*?)<\/div>\s*<\/section>|<div class="transport">([\s\S]*)$/)?.[0] || '';
+  const button = id => transport.match(new RegExp(`<button\\b[^>]*\\bid="${id}"[^>]*>([\\s\\S]*?)</button>`));
+  const name = match => {
+    const label = match[0].match(/aria-label="([^"]+)"/)?.[1];
+    return (label || match[1].replace(/<[^>]+aria-hidden="true"[^>]*>[\s\S]*?<\/[^>]+>/g, '').replace(/<[^>]+>/g, '')).trim();
+  };
+  for (const [id, expected] of [['play-button', '일시정지'], ['restart-button', '처음부터 다시 재생'], ['exit-presentation-button', '대화로 돌아가기']]) {
+    const match = button(id);
+    assert.ok(match, `#${id} is a <button> in the player's transport`);
+    assert.match(match[0], /type="button"/);
+    assert.equal(name(match), expected);
+  }
 });

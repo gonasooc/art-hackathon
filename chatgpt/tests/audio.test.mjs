@@ -119,7 +119,7 @@ function audioHarness(t, { resume = 'success', supported = true, captureTimeouts
 
   return {
     contexts, intervals, timeouts,
-    create() { const score = new Soundtrack(); scores.push(score); return score; },
+    create(options) { const score = new Soundtrack(options); scores.push(score); return score; },
     // A single tick after a jump also simulates a delayed/background-tab timer.
     tickAt(at) {
       for (const context of contexts) {
@@ -368,4 +368,103 @@ test('the repeated musical motif resolves in the same 46.2–54.2 second visual 
   assert.ok(audioEvents.every((event, index) => event.at >= 0 && event.duration > 0
     && event.at + event.duration <= AUDIO_DURATION
     && (index === 0 || event.at >= audioEvents[index - 1].at)));
+});
+
+// A context can become running after unlock() gave up, or stop and restart by
+// itself (device change, call, Siri). The score must rejoin at the visual time.
+test('a context that starts running after the 900 ms fallback joins at the visual time', async (t) => {
+  const h = audioHarness(t, { resume: 'pending', captureTimeouts: true });
+  let visual = 2;
+  const score = h.create({ clock: () => visual });
+  const result = score.unlock();
+  h.elapseWall(900);
+  assert.equal(await result, false);
+  assert.equal(score.start(visual), false);
+  const context = h.contexts[0];
+  assert.equal(context.sources.length, 0);
+  visual = musicEntry;
+  context.currentTime = 40;
+  context.state = 'running';
+  context.onstatechange?.();
+  assert.equal(score.state.running, true);
+  assert.ok(Math.abs(score.state.position - musicEntry) < 1e-9);
+  assert.equal(h.intervals.size, 1);
+  assert.equal(context.sources.length, 1);
+  assert.ok(context.sources[0].started.at >= 40);
+  assert.ok(context.sources[0].started.offset > 0.2, 'it enters the sounding note, not its onset');
+});
+
+test('an interrupted context stops its voices and rejoins at the visual time when it runs again', async (t) => {
+  const h = audioHarness(t);
+  let visual = musicEntry;
+  const score = h.create({ clock: () => visual });
+  await score.unlock();
+  assert.equal(score.start(visual), true);
+  const context = h.contexts[0];
+  const before = [...context.sources];
+  assert.ok(before.length > 0);
+  context.state = 'interrupted';
+  context.onstatechange?.();
+  assert.equal(score.state.running, false);
+  assert.ok(before.every((source) => source.stopped));
+  assert.equal(h.intervals.size, 0);
+  // The audio clock froze while the screen kept playing.
+  visual = musicLater;
+  context.state = 'running';
+  context.onstatechange?.();
+  assert.equal(score.state.running, true);
+  assert.ok(Math.abs(score.state.position - musicLater) < 1e-9);
+  assert.equal(h.intervals.size, 1);
+  const rejoined = context.sources.slice(before.length);
+  assert.ok(rejoined.length > 0);
+  assert.ok(rejoined.every((source) => source.started.at >= context.currentTime));
+});
+
+test('the ordinary running notification after a start does not schedule twice', async (t) => {
+  const h = audioHarness(t);
+  const score = h.create({ clock: () => musicEntry });
+  await score.unlock();
+  score.start(musicEntry);
+  const context = h.contexts[0];
+  const count = context.sources.length;
+  context.onstatechange?.();
+  assert.equal(context.sources.length, count);
+  assert.ok(context.sources.every((source) => !source.stopped));
+  assert.equal(h.intervals.size, 1);
+});
+
+test('after pause, stop or the natural end, a running notification stays silent', async (t) => {
+  const h = audioHarness(t);
+  const score = h.create({ clock: () => musicEntry });
+  await score.unlock();
+  const context = h.contexts[0];
+  for (const end of [() => score.pause(), () => score.stop(), () => h.tickAt(context.currentTime + 3)]) {
+    score.start(AUDIO_DURATION - 2);
+    end();
+    const count = context.sources.length;
+    context.state = 'suspended';
+    context.onstatechange?.();
+    context.state = 'running';
+    context.onstatechange?.();
+    assert.equal(score.state.running, false);
+    assert.equal(context.sources.length, count);
+    assert.equal(h.intervals.size, 0);
+  }
+});
+
+test('a paused seek while sound waits for the context keeps waiting for it', async (t) => {
+  const h = audioHarness(t, { resume: 'pending', captureTimeouts: true });
+  let visual = 4;
+  const score = h.create({ clock: () => visual });
+  const result = score.unlock();
+  h.elapseWall(900);
+  await result;
+  score.start(visual);
+  visual = musicEntry;
+  score.seek(visual);
+  const context = h.contexts[0];
+  context.state = 'running';
+  context.onstatechange?.();
+  assert.equal(score.state.running, true);
+  assert.ok(Math.abs(score.state.position - musicEntry) < 1e-9);
 });

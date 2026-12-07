@@ -479,3 +479,14 @@ body { background: #000; }
 .chat-thinking[data-state="paused"] + #player.player .transport { display: flex; justify-content: flex-start; gap: 16px; }
 .chat-shell .player .transport .time-label,
 .chat-shell .player .transport .seek-wrap { display: none; }
+/* Touch/mouse return to the conversation (same as Esc): only while the
+   full-screen artwork is paused, never on top of the playing piece. */
+.chat-shell .player .transport .exit-presentation { display: none; }
+.chat-thinking[data-state="paused"] + #player.player.is-expanded .transport .exit-presentation { display: inline-flex; margin-left: auto; padding: 8px; font-size: 11px; }
+/* While the full-screen artwork plays, its native pause button stays in the
+   accessibility tree and Tab order but is drawn only with keyboard focus. */
+.chat-thinking:is([data-state="thinking"], [data-state="results"]) + #player.player.is-expanded .transport { display: flex; }
+.chat-thinking:is([data-state="thinking"], [data-state="results"]) + #player.player.is-expanded .transport > :not(#play-button) { display: none; }
+.chat-thinking:is([data-state="thinking"], [data-state="results"]) + #player.player.is-expanded #play-button:not(:focus-visible) {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}

@@ -7,16 +7,20 @@ import { typedLengthAt } from './typing.js';
 const $ = selector => document.querySelector(selector);
 const app = $('#app');
 const stage = $('#stage');
-const audio = new Soundtrack();
+// The clock lets sound rejoin the picture when the audio context starts late
+// or is interrupted; it is only read after the state below exists.
+const audio = new Soundtrack({ clock: () => (state.playing ? clamp((performance.now() - state.origin) / 1000, 0, DURATION) : null) });
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const presentation = new PresentationMotion({
   player: $('#player'), root: app, reducedMotion,
   backgroundElements: [$('#chat-sidebar'), $('.chat-topbar'), $('#composer-form'), $('#user-message'), $('#chat-thinking'), $('.chat-assistant-mark')],
 });
 const DEFAULT_PROMPT = '딸깍으로 만들어줘';
-const state = { mode: 'home', playing: false, time: 0, origin: 0, sceneId: '', scene: null, raf: 0, muted: false, starting: false, finishing: false, presentationDismissed: false, prompt: DEFAULT_PROMPT };
+const state = { mode: 'home', playing: false, time: 0, startTime: 0, origin: 0, sceneId: '', scene: null, raf: 0, muted: false, starting: false, finishing: false, presentationDismissed: false, prompt: DEFAULT_PROMPT };
 let updateScene = () => {};
 let noticeTimer;
+let noticeKind = '';
+let playerTap = null;
 let audioNotified = false;
 let dialogResume = false;
 let startGeneration = 0;
@@ -29,10 +33,23 @@ const imageReady = Promise.all(imageSources.map(src => new Promise(resolve => {
   const image = new Image(); image.onload = () => resolve(true); image.onerror = () => resolve(false); image.src = src;
 })));
 
-function notify(message) {
+// `kind` names notices that a later state change should withdraw.
+function notify(message, kind = '') {
   const notice = $('#notice');
-  notice.textContent = message; notice.hidden = false;
-  clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { notice.hidden = true; }, 4000);
+  notice.textContent = message; notice.hidden = false; noticeKind = kind;
+  clearTimeout(noticeTimer); noticeTimer = 0;
+  // A notice raised in a hidden tab starts counting when it can be seen.
+  if (!document.hidden) hideNoticeLater();
+}
+
+function hideNoticeLater() {
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(hideNotice, 4000);
+}
+
+function hideNotice() {
+  clearTimeout(noticeTimer); noticeTimer = 0; noticeKind = '';
+  $('#notice').hidden = true;
 }
 
 function setMode(mode) {
@@ -115,6 +132,8 @@ async function playFrom(seconds = 0) {
   }
   const generation = ++startGeneration;
   state.starting = true;
+  // seek() may move this target while audio and images are being prepared.
+  state.startTime = clamp(seconds, 0, DURATION);
   syncChatStatus();
   try {
     const unlocked = await audio.unlock();
@@ -124,12 +143,14 @@ async function playFrom(seconds = 0) {
     await Promise.race([imageReady, new Promise(resolve => setTimeout(resolve, 1500))]);
     if (generation !== startGeneration || document.hidden || document.querySelector('dialog[open]')) return;
     cancelAnimationFrame(state.raf);
-    state.time = clamp(seconds, 0, DURATION);
+    state.time = state.startTime;
     if (state.time >= DURATION) { finish(); return; }
     setMode('player');
     state.playing = true;
     state.origin = performance.now() - state.time * 1000;
     audio.start(state.time); audio.setMuted(state.muted);
+    // "Paused because you left" is no longer true once playback runs again.
+    if (noticeKind === 'hidden-pause') hideNotice();
     setPlayButton(); renderAt(state.time);
     state.raf = requestAnimationFrame(tick);
   } finally { if (generation === startGeneration) { state.starting = false; syncChatStatus(); } }
@@ -153,7 +174,9 @@ async function finish() {
   audio.stop(); setPlayButton();
   // Keep the last image on screen while it returns to its original reply.
   const returned = await presentation.collapse();
-  if (!returned || generation !== startGeneration || !state.finishing) return;
+  if (generation !== startGeneration || !state.finishing) return;
+  // A return canceled by pagehide/reset or by the browser still ends the piece.
+  if (!returned) presentation.reset();
   state.finishing = false;
   app.dataset.returning = 'false';
   setMode('credits');
@@ -186,6 +209,7 @@ function seek(seconds) {
     app.dataset.returning = 'false';
   }
   state.time = next;
+  if (state.starting) state.startTime = next;
   state.origin = performance.now() - next * 1000;
   audio.seek(next);
   renderAt(next);
@@ -433,26 +457,67 @@ $('#fullscreen-button').addEventListener('click', async () => {
   } catch { notify('전체 화면을 열 수 없습니다. 브라우저 창을 확대해 주세요.'); }
 });
 document.addEventListener('fullscreenchange', () => $('#fullscreen-button').setAttribute('aria-label', document.fullscreenElement ? '전체 화면 나가기' : '전체 화면'));
+// Same as Escape: pause and return the artwork to its reply in the conversation.
+function dismissPresentation() {
+  if (!presentation.active || state.finishing) return;
+  state.presentationDismissed = true;
+  pause();
+  presentation.collapse();
+}
+// Touch and mouse: a short tap on the full-screen artwork pauses or resumes
+// it, as Space does. Paused, its controls appear, including the return to the
+// chat. Pointer events only qualify the gesture; the browser's single click
+// after them is the one place that toggles, so a touch never toggles twice.
+const TAP_SLOP = 10;
+const TAP_MAX_MS = 500;
+$('#player').addEventListener('pointerdown', e => {
+  playerTap = e.isPrimary !== false && !(e.button > 0)
+    ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), ok: true, up: false }
+    : null;
+});
+$('#player').addEventListener('pointermove', e => {
+  if (playerTap?.id === e.pointerId && Math.hypot(e.clientX - playerTap.x, e.clientY - playerTap.y) > TAP_SLOP) playerTap.ok = false;
+});
+$('#player').addEventListener('pointercancel', () => { playerTap = null; });
+$('#player').addEventListener('pointerup', e => {
+  if (playerTap?.id !== e.pointerId) return;
+  playerTap.up = true;
+  if (Math.hypot(e.clientX - playerTap.x, e.clientY - playerTap.y) > TAP_SLOP || performance.now() - playerTap.at > TAP_MAX_MS) playerTap.ok = false;
+});
+$('#player').addEventListener('click', e => {
+  const tap = playerTap; playerTap = null;
+  // Drags, long presses, canceled gestures and pointerless (scripted or
+  // assistive) clicks do not toggle; #play-button stays available for those.
+  if (!tap?.ok || !tap.up) return;
+  if (!presentation.active || presentation.phase === 'collapsing' || state.finishing) return;
+  if (e.target?.closest?.('button,input,a,textarea,select')) return;
+  return state.playing ? pause() : playFrom(state.time);
+});
+$('#exit-presentation-button').addEventListener('click', () => {
+  // The button disappears with the full screen; focus the player first so the
+  // return restores focus exactly as Escape does.
+  $('#player').focus({ preventScroll: true });
+  dismissPresentation();
+});
 document.addEventListener('keydown', e => {
   if (e.altKey && e.shiftKey && e.code === 'KeyL') { e.preventDefault(); if (!document.querySelector('dialog[open]')) openDialog($('#chapters-dialog')); return; }
   if (e.altKey && e.shiftKey && e.code === 'KeyI') { e.preventDefault(); if (!document.querySelector('dialog[open]')) openDialog($('#about-dialog')); return; }
   if (e.code === 'Escape' && presentation.active && !state.finishing && !document.querySelector('dialog[open]')) {
     e.preventDefault();
-    state.presentationDismissed = true;
-    pause();
-    presentation.collapse();
+    dismissPresentation();
     return;
   }
   if (document.querySelector('dialog[open]') || e.target.matches('input,button,a,textarea,select')) return;
   if (e.code === 'Space' && state.mode === 'player') { e.preventDefault(); state.playing ? pause() : playFrom(state.time); }
-  if (state.mode === 'player' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); seek(state.time + (e.code === 'ArrowRight' ? 5 : -5)); }
+  // While a start is pending, move from the position it will start at.
+  if (state.mode === 'player' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); seek((state.starting ? state.startTime : state.time) + (e.code === 'ArrowRight' ? 5 : -5)); }
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && !state.finishing) {
     const wasPlaying = state.playing;
     pause();
-    if (wasPlaying) notify('다른 창으로 이동해 잠시 멈췄습니다. 재생 버튼으로 이어보세요.');
-  }
+    if (wasPlaying) notify('다른 창으로 이동해 잠시 멈췄습니다. 재생 버튼으로 이어보세요.', 'hidden-pause');
+  } else if (!document.hidden && !$('#notice').hidden && !noticeTimer) hideNoticeLater();
 });
 window.addEventListener('pagehide', () => { presentation.reset(); audio.stop(); cancelAnimationFrame(state.raf); });
 window.addEventListener('resize', () => presentation.refresh());

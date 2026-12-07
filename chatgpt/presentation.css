@@ -32,6 +32,9 @@
   pointer-events: auto;
   transform-origin: 0 0;
   outline: none;
+  /* A tap pauses/resumes the artwork: no tap flash or double-tap zoom delay. */
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 #app[data-returning="true"] .chat-thinking .thinking-dot { animation: none; opacity: .5; }
 @media (prefers-reduced-motion: reduce) {
