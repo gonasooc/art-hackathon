@@ -169,9 +169,11 @@ test('a horn whose first-screen request failed is loaded once more on entry and 
  expect(requests).toBe(2);
 });
 
-// Entry creates twelve elements and requests the five early sounds. QR entry requires its start gesture.
-for(const [name,enter] of [
- ['the eye start',async page=>{await simulatedEyes(page);await settleFirstScreen(page);await page.getByRole('button',{name:'시선으로 시작'}).click();}],
+// Entry creates twelve elements. The eye start requests all twelve sounds (a later carriage must not depend on the
+// connection holding); the auto demo and the inspection request the five early ones and the rest by carriage. QR
+// entry requires its start gesture.
+for(const [name,enter,every] of [
+ ['the eye start',async page=>{await simulatedEyes(page);await settleFirstScreen(page);await page.getByRole('button',{name:'시선으로 시작'}).click();},true],
  ['the demo button',async page=>{await settleFirstScreen(page);await page.locator('#visual-start').click();}],
  ['?mode=visual',async page=>{
   const entry=await watchVisualEntry(page);await page.goto('./?mode=visual');
@@ -185,7 +187,7 @@ for(const [name,enter] of [
   await enter(page);
   await expect.poll(()=>page.evaluate(()=>window.__clips.length)).toBe(12);
   const early=AUDIO.filter(file=>['prologue.mp3','train-horn.mp3','carriage-door.mp3','hospital.mp3','footsteps.mp3'].includes(file.split('/').at(-1)));
-  await expect.poll(()=>requested(paths,AUDIO),{timeout:20000}).toEqual(early);
+  await expect.poll(()=>requested(paths,AUDIO),{timeout:20000}).toEqual(every?AUDIO:early);
  });
 }
 

@@ -129,6 +129,24 @@ test.describe('portrait auto demo',()=>{
  });
 });
 
+// The toolbar rule is for phone screens only. On a desktop window a height-only change (the bottom edge dragged, a
+// maximised window going fullscreen) frames the observation again, as before the rule existed.
+test('a desktop window made shorter frames the observation again',async({page})=>{
+ test.setTimeout(120000);await page.emulateMedia({reducedMotion:'reduce'});await exposeApp(page);
+ await openVisualDemo(page);
+ await expect(body(page)).toHaveAttribute('data-carriage','00',{timeout:45000});
+ await expect.poll(()=>page.evaluate(()=>!__app.demo.preparing&&!document.getElementById('demo-next').disabled),{timeout:30000}).toBe(true);
+ await page.evaluate(()=>__app.moveDemoCar(1));await page.evaluate(()=>__app.moveDemoCar(1));
+ await expect(body(page)).toHaveAttribute('data-carriage','02');
+ await expect.poll(()=>page.evaluate(()=>__app.phase==='objects'&&['looking','holding'].includes(__app.demo.stage)),{timeout:30000}).toBe(true);
+ expect(await page.evaluate(()=>__app.world.camera.fov)).toBe(48);
+ await page.setViewportSize({width:1440,height:800});
+ await expect.poll(()=>page.evaluate(()=>innerHeight)).toBe(800);
+ await expect.poll(()=>page.evaluate(()=>__app.viewport[1])).toBe(800);
+ const after=await page.evaluate(()=>({fov:__app.world.camera.fov,aspect:__app.world.camera.aspect,height:__app.world.canvas.clientHeight}));
+ expect(after.fov).toBe(48);expect(after.aspect).toBeCloseTo(1.8,6);expect(after.height).toBe(800);
+});
+
 // Per-frame work (docs/verification.md, R2): no 3D frame under an opaque film, data attributes written on change,
 // window rivets as one instanced draw per window.
 const countRenders=page=>page.evaluate(()=>{

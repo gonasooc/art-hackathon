@@ -334,10 +334,12 @@ class Experience {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       this.showMessage('error','카메라를 사용할 수 없어요','HTTPS 주소 또는 localhost에서 데스크톱 Chrome으로 열어 주세요.','다시 확인',()=>this.start());return;
     }
-    if (innerWidth<700 || innerHeight<480 || /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    if (this.handheldScreen()) {
       this.showMessage('error','노트북에서 만나 주세요','화면을 넓게 열어 주세요. 이 첫 전시는 웹캠이 있는 노트북의 Chrome에 맞춰져 있습니다.','다시 확인',()=>this.start());return;
     }
-    this.audio.prepare({gesture:true});
+    // The eye experience asks for every clip at its start, as before the staged loading of the auto demo: a
+    // connection that slows or drops during calibration or the walk must not leave a later carriage silent.
+    this.audio.prepare({gesture:true,all:true});
     this.setPhase('loading');byId('step-label').textContent='PREPARATION';byId('setup-title').textContent='공간과 눈을 연결하고 있어요';
     byId('setup-copy').textContent='카메라 사용을 허용하고, 편하게 정면을 바라봐 주세요.';byId('step-count').textContent='';byId('tracking-status').textContent='처음에는 눈 추적 모델을 준비하는 데 잠시 시간이 필요해요.';
     try {
@@ -564,12 +566,17 @@ class Experience {
     // After release() (pagehide, then visible again before pageshow) there is no point to restart.
     if(!document.hidden&&['calibrating','validating'].includes(this.phase)&&this.currentPoint)this.nextTarget();
   }
+  // A phone or a narrow window: the eye experience asks for a laptop there, and only there can a height-only
+  // change be a browser toolbar.
+  handheldScreen() {return innerWidth<700||innerHeight<480||/Android|iPhone|iPad/i.test(navigator.userAgent);}
   resized() {
     // A mobile browser toolbar showing or hiding changes only the height, by a strip. In the auto demo that is not
     // a new screen: the observation keeps its horizontal field (TrainWorld.resize) and the gaze, dwell and blink
     // go on. A rotation or a larger change frames the view again as before.
     const [width,height]=this.viewport;
-    const toolbar=this.mode==='demo'&&innerWidth===width&&innerHeight!==height&&Math.abs(innerHeight-height)<=height*.2;
+    // Only on the screens the eye experience turns away (handheldScreen): a desktop window dragged shorter, or a
+    // maximised window going fullscreen, is a new screen and is framed again.
+    const toolbar=this.mode==='demo'&&this.handheldScreen()&&innerWidth===width&&innerHeight!==height&&Math.abs(innerHeight-height)<=height*.2;
     const changed=this.world.resize({keepHorizontal:toolbar&&['objects','aligning'].includes(this.phase)});
     if(this.gazeParticles.resize()||changed&&!toolbar)this.gazeParticles.clear();
     if(innerWidth===width&&innerHeight===height)return;

@@ -246,3 +246,38 @@ test('paused jumps fetch the destination; failed real sources get one retry acro
   assert.equal(home.loads,1);assert.equal(home.plays-before,2);
  }finally{globalThis.Audio=savedAudio;globalThis.document=savedDocument;}
 });
+
+test('an eye entry asks for every clip at its gesture; a demo entry still defers the later carriages; a demo that turns into an eye entry catches up',async()=>{
+ const originalAudio=globalThis.Audio,originalDocument=globalThis.document;
+ globalThis.Audio=class {
+  addEventListener(){}
+  constructor(src){this.src=src;this.paused=true;this.ended=false;this.currentTime=0;this.muted=false;}
+  play(){this.paused=false;return Promise.resolve();}
+  pause(){this.paused=true;}
+  load(){}
+ };
+ globalThis.document={addEventListener(){},removeEventListener(){}};
+ const names=audio=>Object.values(audio.clips).map(clip=>clip.src?.split('/').at(-1)).sort();
+ const every=Object.values(AUDIO_FILES).sort(),later=['home','playground','playgroundSecond','cafe','forest','deathHospital','incense'];
+ try{
+  const eye=new JourneyAudio({hidden:true});eye.prepare({gesture:true,all:true});
+  // The gesture's muted play is still on the silent source: nothing real is requested under it.
+  for(const key of later)assert.ok(!eye.clips[key].src.endsWith(AUDIO_FILES[key]));
+  await Promise.resolve();await Promise.resolve();
+  assert.deepEqual(names(eye),every);
+  assert.ok(Object.values(eye.clips).every(clip=>clip.preload==='auto'&&clip.paused&&!clip.muted));
+  assert.equal(eye.deferred.size,0);
+
+  const demo=new JourneyAudio({hidden:true});demo.prepare({gesture:true});
+  await Promise.resolve();await Promise.resolve();
+  for(const key of later)assert.ok(!demo.clips[key].src.endsWith(AUDIO_FILES[key]),key);
+  assert.equal(demo.deferred.size,later.length);
+  // The same page goes on to the eye experience: already unlocked, the rest is asked for directly.
+  demo.prepare({gesture:true,all:true});
+  assert.deepEqual(names(demo),every);assert.equal(demo.deferred.size,0);
+
+  // Without a gesture (no unlock yet) the real sources are set at once and the later unlock primes them as early clips.
+  const quiet=new JourneyAudio({hidden:true});quiet.prepare({all:true});
+  assert.deepEqual(names(quiet),every);
+ }finally{globalThis.Audio=originalAudio;globalThis.document=originalDocument;}
+});

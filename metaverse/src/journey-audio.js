@@ -40,7 +40,9 @@ export class JourneyAudio {
  }
  listenForInput(){for(const type of INPUT_EVENTS)document.addEventListener(type,this.onInput);}
  // Creating elements here lets one gesture unlock even clips whose real sources are still deferred.
- prepare({gesture=false}={}){
+ // all: ask for every deferred clip now instead of by carriage (the eye experience, which holds no transfer
+ // budget). A clip still priming on the silent source takes its real one when that play settles (loadClip).
+ prepare({gesture=false,all=false}={}){
   this.retrySource(this.horn);
   if(this.prologueClip)this.retrySource(this.prologueClip);
   if(!this.clips){
@@ -59,6 +61,7 @@ export class JourneyAudio {
    this.clips.door.addEventListener('playing',()=>this.doorPlaying());
   }
   if(gesture)this.unlock();
+  if(all)for(const key of [...this.deferred])this.loadClip(key);
  }
  // Reuse the same element so retrying a real source preserves its gesture grant.
  // After a second failure leave it quiet, even on later frames and replays.
