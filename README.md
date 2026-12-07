@@ -73,7 +73,7 @@ npm test
 npm run test:metaverse
 ```
 
-루트의 `build`는 `chatgpt/dist/딸깍.html`과 메타버스의 정적 라이브러리·자산 목록을 준비합니다. `test`는 공용 서버와 두 프로젝트를 검사하며, 빌드를 먼저 실행해야 합니다. `test:metaverse`는 Playwright 브라우저 검사로, 최초에는 `cd metaverse` 후 `npx playwright install chromium`으로 테스트 브라우저를 설치합니다. 정적 파일을 관람하는 `npm start`에는 의존성 설치가 필요하지 않습니다. `npm run refresh:portfolio`는 ChatGPT 프로젝트의 원본 자료를 갱신합니다.
+루트의 `build`는 `chatgpt/dist/딸깍.html`과 메타버스의 정적 라이브러리·자산 목록을 준비합니다. `test`는 두 프로젝트를 먼저 빌드한 뒤 공용 서버와 두 프로젝트의 단위 검사를 실행합니다. `test:metaverse`는 Playwright 브라우저 검사로, 최초에는 `cd metaverse` 후 `npx playwright install chromium`으로 테스트 브라우저를 설치합니다. 정적 파일을 관람하는 `npm start`에는 의존성 설치가 필요하지 않습니다. `npm run refresh:portfolio`는 ChatGPT 프로젝트의 원본 자료를 갱신합니다.
 
 자동 시연은 `http://127.0.0.1:5173/metaverse/?mode=visual`, 카페 수동 점검은 `http://127.0.0.1:5173/metaverse/?mode=inspect&car=04`로 엽니다. `mode=visual`은 임의 칸을 선택하는 점검 모드가 아닙니다.
 
